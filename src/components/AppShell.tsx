@@ -1,0 +1,126 @@
+"use client";
+
+import { useState } from "react";
+import { BreedScreen } from "./BreedScreen";
+import { FindScreen } from "./FindScreen";
+import { PlanScreen } from "./PlanScreen";
+import { BoxScreen } from "./BoxScreen";
+
+type Tab = "breed" | "find" | "plan" | "box";
+
+const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
+  {
+    id: "breed",
+    label: "Breed",
+    icon: (
+      // egg
+      <path d="M12 3.5c3.5 0 6.5 5 6.5 9.5a6.5 6.5 0 1 1-13 0C5.5 8.5 8.5 3.5 12 3.5Z" />
+    ),
+  },
+  {
+    id: "find",
+    label: "Find",
+    icon: (
+      // magnifier
+      <>
+        <circle cx="11" cy="11" r="6.5" />
+        <path d="m20 20-3.8-3.8" />
+      </>
+    ),
+  },
+  {
+    id: "plan",
+    label: "Plan",
+    icon: (
+      // route
+      <>
+        <circle cx="6" cy="5.5" r="2" />
+        <circle cx="18" cy="18.5" r="2" />
+        <path d="M8 5.5h6a4 4 0 0 1 0 8H10a4 4 0 0 0 0 8h6" transform="scale(1 0.92) translate(0 1)" />
+      </>
+    ),
+  },
+  {
+    id: "box",
+    label: "Box",
+    icon: (
+      // box / archive
+      <>
+        <rect x="4" y="4" width="16" height="5" rx="1.5" />
+        <path d="M5.5 9v8.5A2.5 2.5 0 0 0 8 20h8a2.5 2.5 0 0 0 2.5-2.5V9" />
+        <path d="M10 13h4" />
+      </>
+    ),
+  },
+];
+
+const TITLES: Record<Tab, string> = {
+  breed: "Breed",
+  find: "Find",
+  plan: "Plan",
+  box: "Box",
+};
+
+export function AppShell() {
+  const [tab, setTab] = useState<Tab>("breed");
+
+  return (
+    <div className="flex flex-col min-h-dvh w-full max-w-md mx-auto">
+      <header className="flex items-baseline justify-between px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-2">
+        <h1 className="text-2xl font-semibold">{TITLES[tab]}</h1>
+        <span className="font-display text-lg text-accent select-none">Hatchery</span>
+      </header>
+
+      {/* all screens stay mounted so picks survive tab hops mid-game */}
+      <main className="flex-1 px-4 pb-32">
+        <div hidden={tab !== "breed"}>
+          <BreedScreen />
+        </div>
+        <div hidden={tab !== "find"}>
+          <FindScreen />
+        </div>
+        <div hidden={tab !== "plan"}>
+          <PlanScreen goToBox={() => setTab("box")} />
+        </div>
+        <div hidden={tab !== "box"}>
+          <BoxScreen />
+        </div>
+      </main>
+
+      <nav
+        aria-label="Main"
+        className="fixed bottom-0 inset-x-0 border-t border-line bg-surface-2/95 backdrop-blur-md"
+        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+      >
+        <div className="max-w-md mx-auto grid grid-cols-4">
+          {TABS.map((t) => {
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => setTab(t.id)}
+                aria-current={active ? "page" : undefined}
+                className={`flex flex-col items-center gap-0.5 pt-2.5 pb-2 min-h-[52px] text-xs font-medium ${
+                  active ? "text-accent" : "text-ink-muted"
+                }`}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="w-6 h-6"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  {t.icon}
+                </svg>
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+}

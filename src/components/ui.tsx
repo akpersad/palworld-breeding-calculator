@@ -1,0 +1,220 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { PALS, type Gender, type Pal } from "@/lib/data";
+
+export function PalIcon({
+  pal,
+  size = 40,
+  className = "",
+}: {
+  pal: Pal;
+  size?: number;
+  className?: string;
+}) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- local static PNGs, no optimizer needed
+    <img
+      src={`/pals/${pal.icon}.png`}
+      alt=""
+      width={size}
+      height={size}
+      loading="lazy"
+      className={`rounded-full bg-surface-2 border border-line shrink-0 ${className}`}
+    />
+  );
+}
+
+export function GenderMark({ gender, dim = false }: { gender: Gender; dim?: boolean }) {
+  const male = gender === "MALE";
+  return (
+    <span
+      aria-label={male ? "male" : "female"}
+      className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-[13px] font-semibold leading-none ${
+        dim
+          ? "bg-transparent text-ink-muted"
+          : male
+            ? "bg-male-soft text-male"
+            : "bg-female-soft text-female"
+      }`}
+    >
+      {male ? "♂" : "♀"}
+    </span>
+  );
+}
+
+export function PalName({ pal, muted = false }: { pal: Pal; muted?: boolean }) {
+  return (
+    <span className="min-w-0 flex items-baseline gap-1.5">
+      <span className={`truncate font-medium ${muted ? "text-ink-muted" : ""}`}>{pal.name}</span>
+      <span className="tnum text-xs text-ink-muted shrink-0">#{pal.label}</span>
+    </span>
+  );
+}
+
+/** Row-style button that opens the picker: shows the chosen pal or a prompt. */
+export function PickerButton({
+  pal,
+  placeholder,
+  onClick,
+}: {
+  pal: Pal | null;
+  placeholder: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className="pressable w-full flex items-center gap-3 p-3 min-h-[64px] rounded-(--radius-row) bg-surface border border-line text-left"
+    >
+      {pal ? (
+        <>
+          <PalIcon pal={pal} size={40} />
+          <PalName pal={pal} />
+        </>
+      ) : (
+        <>
+          <span className="w-10 h-10 rounded-full border border-dashed border-line bg-bg shrink-0" />
+          <span className="text-ink-muted">{placeholder}</span>
+        </>
+      )}
+      <svg
+        viewBox="0 0 24 24"
+        className="w-4 h-4 ml-auto text-ink-muted shrink-0"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="m8 9 4-4 4 4" />
+        <path d="m8 15 4 4 4-4" />
+      </svg>
+    </button>
+  );
+}
+
+/**
+ * Full-height bottom-sheet pal picker with search. Native <dialog> for focus
+ * trap, Esc, and backdrop dismissal for free.
+ */
+export function PalPicker({
+  open,
+  title,
+  onClose,
+  onPick,
+  hideDuplicates = true,
+}: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  onPick: (pal: Pal) => void;
+  hideDuplicates?: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      setQuery("");
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  const results = useMemo(() => {
+    const pool = hideDuplicates ? PALS.filter((p) => !p.dup) : PALS;
+    const q = query.trim().toLowerCase();
+    if (!q) return pool;
+    const starts = pool.filter((p) => p.name.toLowerCase().startsWith(q));
+    const contains = pool.filter(
+      (p) => !p.name.toLowerCase().startsWith(q) && p.name.toLowerCase().includes(q)
+    );
+    return [...starts, ...contains];
+  }, [query, hideDuplicates]);
+
+  return (
+    <dialog
+      ref={ref}
+      onClose={onClose}
+      onClick={(e) => {
+        if (e.target === ref.current) onClose(); // backdrop tap
+      }}
+      className="m-0 mt-auto mx-auto w-full max-w-md h-[85dvh] max-h-[85dvh] rounded-t-(--radius-sheet) bg-surface-2 text-ink shadow-(--shadow-float) backdrop:bg-transparent flex-col"
+      style={{ display: open ? "flex" : "none" }}
+    >
+      <div className="p-4 pb-2 border-b border-line">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-xl font-semibold">{title}</h2>
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            className="pressable w-11 h-11 -mr-2 flex items-center justify-center rounded-full text-ink-muted"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="w-5 h-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+            >
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </div>
+        <input
+          type="search"
+          autoFocus
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search pals"
+          aria-label="Search pals"
+          className="w-full h-11 px-3 rounded-(--radius-row) bg-bg border border-line placeholder:text-ink-muted"
+        />
+      </div>
+      <ul className="flex-1 overflow-y-auto overscroll-contain p-2">
+        {results.length === 0 && (
+          <li className="p-6 text-center text-ink-muted">
+            No pal matches “{query}”. Check the spelling.
+          </li>
+        )}
+        {results.map((p) => (
+          <li key={p.internal}>
+            <button
+              onClick={() => {
+                onPick(p);
+                onClose();
+              }}
+              className="pressable w-full flex items-center gap-3 px-2 py-2 min-h-[56px] rounded-(--radius-row) text-left hover:bg-bg"
+            >
+              <PalIcon pal={p} size={40} />
+              <PalName pal={p} />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </dialog>
+  );
+}
+
+export function EmptyState({
+  title,
+  children,
+  action,
+}: {
+  title: string;
+  children: React.ReactNode;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="rise-in text-center px-6 py-14">
+      <h2 className="font-display text-2xl mb-2">{title}</h2>
+      <p className="text-ink-muted text-balance mb-5">{children}</p>
+      {action}
+    </div>
+  );
+}

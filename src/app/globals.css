@@ -1,26 +1,144 @@
 @import "tailwindcss";
 
+/* Semantic tokens (see DESIGN.md). Light is default; dark overrides only these. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --bg: oklch(0.975 0.005 150);
+  --surface: oklch(0.995 0.003 150);
+  --surface-2: oklch(1 0 0);
+  --ink: oklch(0.24 0.015 155);
+  --ink-muted: oklch(0.48 0.02 155);
+  --line: oklch(0 0 0 / 0.08);
+  --accent: oklch(0.5 0.13 152);
+  --accent-soft: oklch(0.94 0.03 152);
+  --male: oklch(0.52 0.13 245);
+  --male-soft: oklch(0.94 0.025 245);
+  --female: oklch(0.55 0.15 10);
+  --female-soft: oklch(0.95 0.025 10);
+  --warning: oklch(0.62 0.13 75);
+  --warning-soft: oklch(0.95 0.04 85);
+  --danger: oklch(0.53 0.18 25);
+  --shadow-float:
+    0 1px 2px oklch(0.35 0.03 152 / 0.06), 0 4px 8px oklch(0.35 0.03 152 / 0.06),
+    0 12px 24px oklch(0.35 0.03 152 / 0.08);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --bg: oklch(0.19 0.01 150);
+    --surface: oklch(0.23 0.012 150);
+    --surface-2: oklch(0.26 0.014 150);
+    --ink: oklch(0.93 0.008 150);
+    --ink-muted: oklch(0.7 0.015 150);
+    --line: oklch(1 0 0 / 0.1);
+    --accent: oklch(0.74 0.12 152);
+    --accent-soft: oklch(0.3 0.04 152);
+    --male: oklch(0.74 0.1 245);
+    --male-soft: oklch(0.3 0.035 245);
+    --female: oklch(0.76 0.11 10);
+    --female-soft: oklch(0.31 0.035 10);
+    --warning: oklch(0.78 0.12 80);
+    --warning-soft: oklch(0.3 0.04 80);
+    --danger: oklch(0.68 0.16 25);
+    --shadow-float: 0 0 0 0 transparent;
   }
 }
 
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-male: var(--male);
+  --color-male-soft: var(--male-soft);
+  --color-female: var(--female);
+  --color-female-soft: var(--female-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-fraunces);
+  --radius-row: 12px;
+  --radius-card: 16px;
+  --radius-sheet: 24px;
+  --shadow-float: var(--shadow-float);
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  overscroll-behavior-y: contain;
+}
+
+/* app chrome, not body text */
+button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 4px var(--accent);
+}
+
+dialog::backdrop {
+  background: oklch(0.15 0.01 150 / 0.45);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pressable {
+    transition: transform 100ms var(--ease-out-quint);
+  }
+  .pressable:active {
+    transform: scale(0.97);
+  }
+  .rise-in {
+    animation: rise-in 150ms var(--ease-out-quint);
+  }
+  dialog[open] {
+    animation: sheet-in 240ms var(--ease-out-quint);
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
 }

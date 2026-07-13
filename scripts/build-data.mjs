@@ -1,0 +1,106 @@
+// Builds the app's compact dataset from the raw PalCalc v1.17.4 dumps in data/.
+//   node scripts/build-data.mjs
+// Outputs:
+//   src/data/pals.json  — pal roster + base64 upper-triangular child matrix + gendered exceptions
+//   public/pals/*.png   — icons copied from data/pal-icons with slugified names
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const db = JSON.parse(fs.readFileSync(path.join(root, "data/db.json"), "utf8"));
+const breeding = JSON.parse(fs.readFileSync(path.join(root, "data/breeding.json"), "utf8"));
+
+const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+
+// Sort: numbered paldex first (base before variants), Terraria pals (dex >= 10000) last.
+const pals = [...db.Pals].sort((a, b) => {
+  const da = a.Id.PalDexNo, dbn = b.Id.PalDexNo;
+  if (da !== dbn) return da - dbn;
+  if (a.Id.IsVariant !== b.Id.IsVariant) return a.Id.IsVariant ? 1 : -1;
+  return a.InternalIndex - b.InternalIndex;
+});
+
+// Dex label: base keeps the number, variants get B, C… in sort order. Terraria pals get "✦".
+const byDex = new Map();
+for (const p of pals) {
+  if (!byDex.has(p.Id.PalDexNo)) byDex.set(p.Id.PalDexNo, []);
+  byDex.get(p.Id.PalDexNo).push(p);
+}
+const labelOf = new Map();
+for (const [dex, group] of byDex) {
+  group.forEach((p, i) => {
+    if (dex >= 10000) labelOf.set(p.InternalName, "✦");
+    else labelOf.set(p.InternalName, i === 0 ? String(dex) : `${dex}${String.fromCharCode(65 + i)}`);
+  });
+}
+
+const indexOf = new Map(pals.map((p, i) => [p.InternalName, i]));
+const N = pals.length;
+
+// Symmetric child matrix, upper triangle (i <= j), Uint16. 0xFFFF = gendered exception.
+const SENTINEL = 0xffff;
+const tri = new Uint16Array((N * (N + 1)) / 2);
+tri.fill(SENTINEL);
+const triIdx = (i, j) => (i <= j ? (j * (j + 1)) / 2 + i : (i * (i + 1)) / 2 + j);
+
+const exceptions = [];
+let filled = 0;
+for (const e of breeding.Breeding) {
+  const a = indexOf.get(e.Parent1InternalName);
+  const b = indexOf.get(e.Parent2InternalName);
+  const c = indexOf.get(e.ChildInternalName);
+  if (a === undefined || b === undefined || c === undefined)
+    throw new Error(`unknown pal in combo: ${JSON.stringify(e)}`);
+  if (e.Parent1Gender !== "WILDCARD" || e.Parent2Gender !== "WILDCARD") {
+    exceptions.push({
+      a, aGender: e.Parent1Gender, b, bGender: e.Parent2Gender, child: c,
+    });
+    continue;
+  }
+  if (tri[triIdx(a, b)] !== SENTINEL) throw new Error(`duplicate pair ${e.Parent1InternalName}+${e.Parent2InternalName}`);
+  tri[triIdx(a, b)] = c;
+  filled++;
+}
+
+// Every pair must be either filled or covered by a gendered exception.
+const exceptionPairs = new Set(exceptions.map((e) => triIdx(e.a, e.b)));
+let holes = 0;
+for (let j = 0; j < N; j++)
+  for (let i = 0; i <= j; i++)
+    if (tri[triIdx(i, j)] === SENTINEL && !exceptionPairs.has(triIdx(i, j))) holes++;
+if (holes > 0) throw new Error(`${holes} unfilled pairs with no exception`);
+
+// Copy icons with slug names; every pal must have one.
+const iconSrc = path.join(root, "data/pal-icons");
+const iconDst = path.join(root, "public/pals");
+fs.mkdirSync(iconDst, { recursive: true });
+for (const p of pals) {
+  const src = path.join(iconSrc, `${p.Name}.png`);
+  if (!fs.existsSync(src)) throw new Error(`missing icon for ${p.Name}`);
+  fs.copyFileSync(src, path.join(iconDst, `${slug(p.Name)}.png`));
+}
+
+const out = {
+  version: db.Version,
+  pals: pals.map((p) => ({
+    name: p.Name,
+    internal: p.InternalName,
+    dex: p.Id.PalDexNo,
+    label: labelOf.get(p.InternalName),
+    variant: p.Id.IsVariant,
+    icon: slug(p.Name),
+    // probability a hatched/wild one is male
+    male: db.BreedingGenderProbability[p.InternalName].MALE,
+    // cosmetic duplicate of Gumoss; selectable as owned, hidden from results
+    dup: p.InternalName === "PlantSlime_Flower" || undefined,
+  })),
+  matrix: Buffer.from(tri.buffer).toString("base64"),
+  exceptions,
+};
+
+fs.mkdirSync(path.join(root, "src/data"), { recursive: true });
+fs.writeFileSync(path.join(root, "src/data/pals.json"), JSON.stringify(out));
+console.log(
+  `${N} pals, ${filled} pairs, ${exceptions.length} gendered exceptions, matrix ${Math.round(tri.byteLength / 1024)}KB raw`
+);
