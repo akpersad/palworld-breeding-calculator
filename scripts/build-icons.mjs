@@ -14,17 +14,18 @@ const BG = "#4A7C59";
 const EGG = "#F7F5F0";
 const SPOT = "#6D9E7A";
 
-// viewBox is 512x512; egg spans y 84..424 (340 tall), widest 272, centered.
+// viewBox is 512x512; egg spans y 96..420 (324 tall, ~63% of canvas), widest
+// 256 across at y=296. Ovoid, not teardrop: a tall half-ellipse on top and a
+// rounder one below, joined at the widest point so the outline stays convex
+// and smooth all the way around (no cusp).
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect width="512" height="512" fill="${BG}"/>
-  <path fill="${EGG}" d="M256 84
-    C 310 148, 392 208, 392 288
-    C 392 364, 331 424, 256 424
-    C 181 424, 120 364, 120 288
-    C 120 208, 202 148, 256 84 Z"/>
-  <circle cx="212" cy="232" r="21" fill="${SPOT}"/>
-  <circle cx="299" cy="268" r="16" fill="${SPOT}"/>
-  <circle cx="243" cy="340" r="19" fill="${SPOT}"/>
+  <path fill="${EGG}" d="M128 296
+    A 128 200 0 0 1 384 296
+    A 128 124 0 0 1 128 296 Z"/>
+  <circle cx="214" cy="238" r="21" fill="${SPOT}"/>
+  <circle cx="297" cy="276" r="16" fill="${SPOT}"/>
+  <circle cx="244" cy="346" r="19" fill="${SPOT}"/>
 </svg>`;
 
 const targets = [
