@@ -92,6 +92,8 @@ const out = {
     icon: slug(p.Name),
     // probability a hatched/wild one is male
     male: db.BreedingGenderProbability[p.InternalName].MALE,
+    // in-game rarity tier: 1-10, 20 for legendaries
+    rarity: p.Rarity,
     // cosmetic duplicate of Gumoss; selectable as owned, hidden from results
     dup: p.InternalName === "PlantSlime_Flower" || undefined,
   })),

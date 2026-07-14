@@ -12,6 +12,8 @@ export interface Pal {
   icon: string;
   /** probability a wild/hatched one is male */
   male: number;
+  /** in-game rarity tier: 1-10, 20 for legendaries */
+  rarity: number;
   /** cosmetic duplicate (Gumoss Special): selectable as owned, hidden from results */
   dup?: boolean;
 }
