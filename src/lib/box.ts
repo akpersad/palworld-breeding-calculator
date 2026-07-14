@@ -49,6 +49,11 @@ export function useBox(): BoxData {
   );
 }
 
+/** Synchronous read of the current box, for non-reactive snapshots. */
+export function getBox(): BoxData {
+  return read();
+}
+
 export function toggleOwned(internal: string, gender: Gender) {
   const data = read();
   const cur = data[internal] ?? { m: false, f: false };

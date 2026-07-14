@@ -83,7 +83,7 @@ export function AppShell() {
           <PlanScreen goToBox={() => setTab("box")} />
         </div>
         <div hidden={tab !== "box"}>
-          <BoxScreen />
+          <BoxScreen active={tab === "box"} />
         </div>
       </main>
 
