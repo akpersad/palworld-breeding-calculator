@@ -2,25 +2,55 @@
 
 import { useMemo, useRef, useState } from "react";
 import { PALS, type Gender, type Pal } from "@/lib/data";
-import { clearBox, exportBox, importBox, ownedCount, toggleOwned, useBox } from "@/lib/box";
-import { GenderMark, PalIcon, PalName } from "./ui";
+import { clearBox, exportBox, getBox, importBox, ownedCount, toggleOwned, useBox } from "@/lib/box";
+import { PalIcon, PalName, SearchInput } from "./ui";
 
-export function BoxScreen() {
+const COLLAPSE_KEY = "hatchery.box.collapsed";
+
+export function BoxScreen({ active }: { active: boolean }) {
   const box = useBox();
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [collapsed, setCollapsed] = useState(
+    () => typeof window !== "undefined" && window.localStorage.getItem(COLLAPSE_KEY) === "1"
+  );
   const fileRef = useRef<HTMLInputElement>(null);
+
+  // Which pals sit in the "In your box" section. Snapshotted on tab entry so
+  // toggling a gender doesn't yank the row out from under the user's thumb;
+  // rows re-sort the next time they come back to this tab. Null until first
+  // visit, which also keeps the hydration render in sync with the server HTML.
+  const [snap, setSnap] = useState<ReadonlySet<string> | null>(null);
+  const [prevActive, setPrevActive] = useState(false);
+  if (active !== prevActive) {
+    setPrevActive(active);
+    if (active) setSnap(new Set(Object.keys(box)));
+  }
+
+  const toggleCollapsed = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      window.localStorage.setItem(COLLAPSE_KEY, next ? "1" : "0");
+    } catch {
+      // storage blocked: state still works for this session
+    }
+  };
 
   const count = ownedCount(box);
 
   const { ownedPals, rest } = useMemo(() => {
     const q = query.trim().toLowerCase();
     const match = (p: Pal) => !q || p.name.toLowerCase().includes(q);
-    const ownedPals = PALS.filter((p) => box[p.internal] && match(p));
-    const rest = PALS.filter((p) => !box[p.internal] && !p.dup && match(p));
+    const inBoxSection = (p: Pal) => (snap ? snap.has(p.internal) : Boolean(box[p.internal]));
+    const ownedPals = PALS.filter((p) => inBoxSection(p) && match(p));
+    const rest = PALS.filter((p) => !inBoxSection(p) && !p.dup && match(p));
     return { ownedPals, rest };
-  }, [box, query]);
+  }, [box, snap, query]);
+
+  // Searching means hunting for a row, so a collapsed box section still opens.
+  const showOwnedRows = !collapsed || query.trim() !== "";
 
   const flash = (msg: string) => {
     setNotice(msg);
@@ -44,26 +74,34 @@ export function BoxScreen() {
     }
   };
 
-  const onImportFile = async (file: File) => {
+  const onImportText = (text: string, noPalsMsg: string) => {
     try {
-      const n = importBox(await file.text());
+      const n = importBox(text);
+      setSnap(new Set(Object.keys(getBox())));
       flash(`Imported ${n} ${n === 1 ? "pal" : "pals"}.`);
     } catch {
-      flash("That file isn't a Hatchery box export.");
+      flash(noPalsMsg);
     }
+  };
+
+  const onImportFile = async (file: File) =>
+    onImportText(await file.text(), "No pals found in that file. It should be a Hatchery box export.");
+
+  const onImportClipboard = async () => {
+    let text = "";
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      flash("Couldn't read the clipboard. Try Import file instead.");
+      return;
+    }
+    onImportText(text, "No pals found on the clipboard. Copy a Hatchery box export first.");
   };
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search pals"
-          aria-label="Search pals"
-          className="flex-1 h-11 px-3 rounded-(--radius-row) bg-surface border border-line placeholder:text-ink-muted"
-        />
+        <SearchInput value={query} onChange={setQuery} className="flex-1" />
         <span className="tnum text-sm text-ink-muted shrink-0 px-1" aria-live="polite">
           {count} owned
         </span>
@@ -77,12 +115,31 @@ export function BoxScreen() {
 
       {ownedPals.length > 0 && (
         <section>
-          <h2 className="px-1 mb-1.5 text-sm font-semibold text-ink-muted">In your box</h2>
-          <ul className="rounded-(--radius-card) bg-surface border border-line overflow-hidden">
-            {ownedPals.map((p) => (
-              <OwnRow key={p.internal} pal={p} owned={box[p.internal]} />
-            ))}
-          </ul>
+          <button
+            onClick={toggleCollapsed}
+            aria-expanded={showOwnedRows}
+            className="pressable w-full flex items-center gap-1.5 px-1 mb-1.5 min-h-8 text-sm font-semibold text-ink-muted"
+          >
+            <h2>In your box ({ownedPals.length})</h2>
+            <svg
+              viewBox="0 0 24 24"
+              className={`w-4 h-4 transition-transform ${showOwnedRows ? "" : "-rotate-90"}`}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+          {showOwnedRows && (
+            <ul className="rounded-(--radius-card) bg-surface border border-line overflow-hidden">
+              {ownedPals.map((p) => (
+                <OwnRow key={p.internal} pal={p} owned={box[p.internal]} />
+              ))}
+            </ul>
+          )}
         </section>
       )}
 
@@ -93,9 +150,11 @@ export function BoxScreen() {
       )}
 
       <section>
-        <h2 className="px-1 mb-1.5 text-sm font-semibold text-ink-muted">
-          {query ? "Matches" : "All pals"}
-        </h2>
+        {rest.length > 0 && (
+          <h2 className="px-1 mb-1.5 text-sm font-semibold text-ink-muted">
+            {query ? "Matches" : "All pals"}
+          </h2>
+        )}
         {ownedPals.length === 0 && rest.length === 0 && (
           <p className="px-4 py-6 text-center text-ink-muted rounded-(--radius-card) bg-surface border border-line">
             No pal matches “{query}”. Check the spelling.
@@ -104,7 +163,7 @@ export function BoxScreen() {
         {rest.length > 0 && (
           <ul className="rounded-(--radius-card) bg-surface border border-line overflow-hidden">
             {rest.map((p) => (
-              <OwnRow key={p.internal} pal={p} owned={undefined} />
+              <OwnRow key={p.internal} pal={p} owned={box[p.internal]} />
             ))}
           </ul>
         )}
@@ -122,9 +181,15 @@ export function BoxScreen() {
             onClick={() => fileRef.current?.click()}
             className="pressable flex-1 h-11 rounded-(--radius-row) border border-line bg-surface font-medium"
           >
-            Import
+            Import file
           </button>
         </div>
+        <button
+          onClick={onImportClipboard}
+          className="pressable h-11 rounded-(--radius-row) border border-line bg-surface font-medium"
+        >
+          Import from clipboard
+        </button>
         {!confirmClear ? (
           <button
             onClick={() => setConfirmClear(true)}
@@ -144,6 +209,7 @@ export function BoxScreen() {
             <button
               onClick={() => {
                 clearBox();
+                setSnap(new Set());
                 setConfirmClear(false);
                 flash("Box cleared.");
               }}

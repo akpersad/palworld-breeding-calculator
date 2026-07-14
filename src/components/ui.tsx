@@ -52,6 +52,58 @@ export function PalName({ pal, muted = false }: { pal: Pal; muted?: boolean }) {
   );
 }
 
+/** Search field with a clear (X) button; hides the native webkit clear so there's one X. */
+export function SearchInput({
+  value,
+  onChange,
+  autoFocus = false,
+  className = "",
+  fieldClassName = "bg-surface",
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  autoFocus?: boolean;
+  className?: string;
+  fieldClassName?: string;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <div className={`relative ${className}`}>
+      <input
+        ref={ref}
+        type="search"
+        autoFocus={autoFocus}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Search pals"
+        aria-label="Search pals"
+        className={`w-full h-11 pl-3 pr-10 rounded-(--radius-row) border border-line placeholder:text-ink-muted [&::-webkit-search-cancel-button]:hidden ${fieldClassName}`}
+      />
+      {value && (
+        <button
+          onClick={() => {
+            onChange("");
+            ref.current?.focus();
+          }}
+          aria-label="Clear search"
+          className="pressable absolute inset-y-0 right-0 w-11 flex items-center justify-center text-ink-muted"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className="w-4 h-4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+          >
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Row-style button that opens the picker: shows the chosen pal or a prompt. */
 export function PickerButton({
   pal,
@@ -166,15 +218,7 @@ export function PalPicker({
             </svg>
           </button>
         </div>
-        <input
-          type="search"
-          autoFocus
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search pals"
-          aria-label="Search pals"
-          className="w-full h-11 px-3 rounded-(--radius-row) bg-bg border border-line placeholder:text-ink-muted"
-        />
+        <SearchInput autoFocus value={query} onChange={setQuery} fieldClassName="bg-bg" />
       </div>
       <ul className="flex-1 overflow-y-auto overscroll-contain p-2">
         {results.length === 0 && (
