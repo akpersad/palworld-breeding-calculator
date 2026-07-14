@@ -3,18 +3,57 @@
 import { useMemo, useState } from "react";
 import { PALS, parentsOf, type Pal } from "@/lib/data";
 import { ownedCount, toOwnedMap, useBox } from "@/lib/box";
-import { planFor } from "@/lib/planner";
+import { planDepth, planFor, type PlanMode } from "@/lib/planner";
+import { reconcilePlan } from "@/lib/plan-cache";
 import { EmptyState, GenderMark, PalIcon, PalName, PickerButton, PalPicker } from "./ui";
+
+const MODE_KEY = "hatchery.planmode.v1";
+
+const MODES: { id: PlanMode; label: string; blurb: string }[] = [
+  {
+    id: "steps",
+    label: "Fewest steps",
+    blurb: "The quickest chain: fewest eggs to hatch.",
+  },
+  {
+    id: "generations",
+    label: "Fewest generations",
+    blurb: "Shortest bloodline, so traits from your box stay close to the target.",
+  },
+  {
+    id: "rarity",
+    label: "Rare route",
+    blurb: "Weaves rare pals you don't own into the chain. May take a few extra steps.",
+  },
+];
+
+// Safe to read lazily despite SSR: nothing mode-dependent renders until a
+// target is picked, which only happens client-side.
+function savedMode(): PlanMode {
+  if (typeof window === "undefined") return "steps";
+  const saved = window.localStorage.getItem(MODE_KEY);
+  return saved === "generations" || saved === "rarity" ? saved : "steps";
+}
 
 export function PlanScreen({ goToBox }: { goToBox: () => void }) {
   const [target, setTarget] = useState<Pal | null>(null);
   const [picking, setPicking] = useState(false);
+  const [mode, setMode] = useState<PlanMode>(savedMode);
   const box = useBox();
   const owned = useMemo(() => toOwnedMap(box), [box]);
   const plan = useMemo(
-    () => (target ? planFor(target.idx, owned) : null),
-    [target, owned]
+    () => (target ? reconcilePlan(target.idx, planFor(target.idx, owned, mode), owned, mode) : null),
+    [target, owned, mode]
   );
+
+  const pickMode = (m: PlanMode) => {
+    setMode(m);
+    try {
+      window.localStorage.setItem(MODE_KEY, m);
+    } catch {
+      // storage blocked: the choice still applies for this session
+    }
+  };
 
   const boxEmpty = ownedCount(box) === 0;
   const selfOnly = target
@@ -28,6 +67,29 @@ export function PlanScreen({ goToBox }: { goToBox: () => void }) {
         placeholder="Which pal do you want?"
         onClick={() => setPicking(true)}
       />
+
+      {target && !boxEmpty && (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex gap-1.5" role="radiogroup" aria-label="Planning route">
+            {MODES.map((m) => (
+              <button
+                key={m.id}
+                role="radio"
+                aria-checked={mode === m.id}
+                onClick={() => pickMode(m.id)}
+                className={`pressable h-9 px-3.5 rounded-full text-sm font-medium ${
+                  mode === m.id
+                    ? "bg-accent text-white"
+                    : "bg-surface border border-line text-ink-muted"
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <p className="px-1 text-xs text-ink-muted">{MODES.find((m) => m.id === mode)!.blurb}</p>
+        </div>
+      )}
 
       {!target && !boxEmpty && (
         <EmptyState title="Chart the chain">
@@ -81,6 +143,8 @@ export function PlanScreen({ goToBox }: { goToBox: () => void }) {
         <div className="rise-in flex flex-col gap-2">
           <h2 className="px-1 text-sm font-semibold text-ink-muted">
             {plan.steps.length} {plan.steps.length === 1 ? "step" : "steps"}
+            {mode === "generations" &&
+              ` · ${planDepth(plan.steps)} ${planDepth(plan.steps) === 1 ? "generation" : "generations"}`}
           </h2>
           <ol className="flex flex-col gap-2">
             {plan.steps.map((step, i) => {
@@ -117,6 +181,14 @@ export function PlanScreen({ goToBox }: { goToBox: () => void }) {
                         target
                       </span>
                     )}
+                    {mode === "rarity" &&
+                      step.child !== plan.target &&
+                      child.rarity >= 8 &&
+                      !owned.get(step.child) && (
+                        <span className="ml-auto shrink-0 text-xs font-semibold text-accent bg-accent-soft rounded-full px-2.5 py-1">
+                          rare find
+                        </span>
+                      )}
                   </div>
                 </li>
               );
