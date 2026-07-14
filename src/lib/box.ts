@@ -77,8 +77,12 @@ export function importBox(json: string): number {
     const f = Boolean(v?.f);
     if (m || f) clean[internal] = { m, f };
   }
+  const n = Object.keys(clean).length;
+  // Refuse imports with zero recognizable pals rather than wiping the box
+  // with whatever stray JSON happened to be in a file or on the clipboard.
+  if (n === 0) throw new Error("no pals in import");
   write(clean);
-  return Object.keys(clean).length;
+  return n;
 }
 
 export function exportBox(): string {

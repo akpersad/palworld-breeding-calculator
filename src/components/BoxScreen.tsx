@@ -74,14 +74,28 @@ export function BoxScreen({ active }: { active: boolean }) {
     }
   };
 
-  const onImportFile = async (file: File) => {
+  const onImportText = (text: string, noPalsMsg: string) => {
     try {
-      const n = importBox(await file.text());
+      const n = importBox(text);
       setSnap(new Set(Object.keys(getBox())));
       flash(`Imported ${n} ${n === 1 ? "pal" : "pals"}.`);
     } catch {
-      flash("That file isn't a Hatchery box export.");
+      flash(noPalsMsg);
     }
+  };
+
+  const onImportFile = async (file: File) =>
+    onImportText(await file.text(), "No pals found in that file. It should be a Hatchery box export.");
+
+  const onImportClipboard = async () => {
+    let text = "";
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      flash("Couldn't read the clipboard. Try Import file instead.");
+      return;
+    }
+    onImportText(text, "No pals found on the clipboard. Copy a Hatchery box export first.");
   };
 
   return (
@@ -167,9 +181,15 @@ export function BoxScreen({ active }: { active: boolean }) {
             onClick={() => fileRef.current?.click()}
             className="pressable flex-1 h-11 rounded-(--radius-row) border border-line bg-surface font-medium"
           >
-            Import
+            Import file
           </button>
         </div>
+        <button
+          onClick={onImportClipboard}
+          className="pressable h-11 rounded-(--radius-row) border border-line bg-surface font-medium"
+        >
+          Import from clipboard
+        </button>
         {!confirmClear ? (
           <button
             onClick={() => setConfirmClear(true)}
