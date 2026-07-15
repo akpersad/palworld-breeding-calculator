@@ -1,4 +1,5 @@
 import type { Pal } from "@/lib/data";
+import { ELEMENT_COLOR } from "@/lib/elements";
 import { tierOf, type Dossier, type Tier } from "@/lib/paldex";
 
 const TIER_LABEL: Record<Tier, string> = {
@@ -63,7 +64,8 @@ function GenderRing({ male }: { male: number }) {
 export function Hero({ pal, d }: { pal: Pal; d: Dossier }) {
   const tier = tierOf(pal);
   const pctMale = Math.round(pal.male * 100);
-  const chips: { text: string; className?: string }[] = [
+  const chips: { text: string; className?: string; dot?: string }[] = [
+    ...d.elements.map((el) => ({ text: el, dot: ELEMENT_COLOR[el] })),
     { text: TIER_LABEL[tier], className: TIER_CHIP[tier] },
     { text: `Size ${d.size}` },
     { text: d.nocturnal ? "Nocturnal" : "Daytime" },
@@ -107,10 +109,17 @@ export function Hero({ pal, d }: { pal: Pal; d: Dossier }) {
         {chips.map((c) => (
           <li
             key={c.text}
-            className={`px-2.5 py-1 rounded-full text-xs font-medium ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${
               c.className ?? "bg-surface border border-line text-ink-muted"
             }`}
           >
+            {c.dot && (
+              <span
+                aria-hidden="true"
+                className="w-2 h-2 rounded-full"
+                style={{ background: c.dot }}
+              />
+            )}
             {c.text}
           </li>
         ))}

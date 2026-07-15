@@ -1,9 +1,13 @@
-// Builds the app's compact dataset from the raw PalCalc v1.17.4 dumps in data/.
+// Builds the app's compact dataset from the raw PalCalc v1.17.4 dumps in data/,
+// plus the paldb.cc scrape (elements + partner skills, see fetch-paldb.mjs).
 //   node scripts/build-data.mjs
 // Outputs:
 //   src/data/pals.json   — pal roster + base64 upper-triangular child matrix + gendered exceptions
-//   src/data/paldex.json — per-pal dossier (stats, work, passives) for the pal info pages;
-//                          kept separate so it only loads server-side, never in the client bundle
+//   src/data/paldex.json — per-pal dossier (stats, work, passives, partner skill) for the pal
+//                          info pages; kept separate so it only loads server-side, never in
+//                          the client bundle
+//   src/data/dex.json    — compact stats/work/element table for the Pals directory tab; only
+//                          that screen's lazy-loaded chunk imports it
 //   public/pals/*.png    — icons copied from data/pal-icons with slugified names
 import fs from "node:fs";
 import path from "node:path";
@@ -12,6 +16,9 @@ import { fileURLToPath } from "node:url";
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const db = JSON.parse(fs.readFileSync(path.join(root, "data/db.json"), "utf8"));
 const breeding = JSON.parse(fs.readFileSync(path.join(root, "data/breeding.json"), "utf8"));
+const extras = JSON.parse(fs.readFileSync(path.join(root, "data/paldb-extras.json"), "utf8"));
+
+const ELEMENT_NAMES = db.Elements.map((e) => e.Name);
 
 const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
@@ -123,13 +130,25 @@ const WORK_KEYS = {
   Farming: "farming",
 };
 
+const extraOf = (p) => {
+  const e = extras[p.InternalName];
+  if (!e) throw new Error(`no paldb extras for ${p.Name}; run scripts/fetch-paldb.mjs`);
+  if (e.elements.length < 1 || e.elements.length > 2 || e.elements.some((el) => !ELEMENT_NAMES.includes(el)))
+    throw new Error(`bad elements for ${p.Name}: ${e.elements}`);
+  if (!e.partner?.name || !e.partner?.desc) throw new Error(`bad partner skill for ${p.Name}`);
+  return e;
+};
+
 const dossiers = {};
 for (const p of pals) {
   const work = {};
   for (const [key, short] of Object.entries(WORK_KEYS)) {
     if (p.WorkSuitability[key] > 0) work[short] = p.WorkSuitability[key];
   }
+  const extra = extraOf(p);
   dossiers[p.InternalName] = {
+    elements: extra.elements,
+    partner: extra.partner,
     hp: p.Hp,
     atk: p.Attack,
     def: p.Defense,
@@ -152,6 +171,32 @@ for (const p of pals) {
   };
 }
 fs.writeFileSync(path.join(root, "src/data/paldex.json"), JSON.stringify(dossiers));
+
+// Compact directory table for the Pals tab, aligned with the pals.json roster
+// order. Work levels pack into a 12-digit string (WORK_KEYS order), elements
+// into a bitmask over ELEMENT_NAMES order.
+const dex = {
+  work: Object.values(WORK_KEYS),
+  elements: ELEMENT_NAMES,
+  pals: pals.map((p) => {
+    const extra = extraOf(p);
+    const levels = Object.keys(WORK_KEYS).map((k) => p.WorkSuitability[k]);
+    if (levels.some((l) => l < 0 || l > 9)) throw new Error(`work level out of range for ${p.Name}`);
+    const mask = extra.elements.reduce((m, el) => m | (1 << ELEMENT_NAMES.indexOf(el)), 0);
+    return [
+      p.Hp,
+      p.Attack,
+      p.Defense,
+      p.Stamina,
+      p.FoodAmount,
+      p.RunSpeed,
+      p.RideSprintSpeed > 0 ? p.RideSprintSpeed : 0,
+      levels.join(""),
+      mask,
+    ];
+  }),
+};
+fs.writeFileSync(path.join(root, "src/data/dex.json"), JSON.stringify(dex));
 
 console.log(
   `${N} pals, ${filled} pairs, ${exceptions.length} gendered exceptions, matrix ${Math.round(tri.byteLength / 1024)}KB raw, dossier ${Math.round(fs.statSync(path.join(root, "src/data/paldex.json")).size / 1024)}KB`

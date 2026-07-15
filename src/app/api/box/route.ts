@@ -10,10 +10,24 @@ import { sanitizeBox, type BoxRecord } from "@/lib/box-shared";
  */
 const REDIS_KEY = "hatchery:box";
 
-// In-memory store so sync is testable locally without Redis (BOX_STORE=memory).
+// In-memory store: all of dev/test sync lands here, never in real Redis.
 let memoryRecord: BoxRecord | null = null;
 
 function store(): { get(): Promise<BoxRecord | null>; set(r: BoxRecord): Promise<void> } | null {
+  // GUARD: dev servers load .env.local, which carries PRODUCTION credentials,
+  // and a test session once wiped the real box through this route (see
+  // AGENTS.md). Dev therefore always uses the in-memory store. BOX_STORE=kv
+  // is the deliberate opt-in for testing real sync from dev; BOX_STORE=memory
+  // forces memory in any environment.
+  const mode = process.env.BOX_STORE;
+  if (mode === "memory" || (process.env.NODE_ENV === "development" && mode !== "kv")) {
+    return {
+      get: async () => memoryRecord,
+      set: async (r) => {
+        memoryRecord = r;
+      },
+    };
+  }
   const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
   if (url && token) {
@@ -22,14 +36,6 @@ function store(): { get(): Promise<BoxRecord | null>; set(r: BoxRecord): Promise
       get: async () => (await redis.get<BoxRecord>(REDIS_KEY)) ?? null,
       set: async (r) => {
         await redis.set(REDIS_KEY, r);
-      },
-    };
-  }
-  if (process.env.BOX_STORE === "memory") {
-    return {
-      get: async () => memoryRecord,
-      set: async (r) => {
-        memoryRecord = r;
       },
     };
   }

@@ -1,3 +1,13 @@
+# ⚠️ **DO NOT OVERWRITE THE REDIS DB. EVER. EVEN DURING TESTING.** ⚠️
+
+**`.env.local` CONTAINS PRODUCTION KV/UPSTASH CREDENTIALS. ANY `next dev` SERVER OR TEST RUN AGAINST IT CAN SILENTLY WRITE TO THE REAL `hatchery:box` RECORD AND DESTROY THE USER'S SAVED PALS. THIS HAPPENED ONCE (2026-07-15) AND THE DATA WAS UNRECOVERABLE.**
+
+**BEFORE running any dev server, test, or script that loads the app:**
+
+- **NEVER seed or modify box localStorage in a browser pointed at a server using `.env.local`. The sync path (`src/lib/box.ts` → `/api/box`) will push it to production Redis last-write-wins.**
+- **Run test servers with the KV env vars stripped, or with `BOX_STORE=memory` and no KV vars, so `/api/box` cannot reach production.**
+- **NEVER write to, delete, or "clean up" the production Redis key without the user's explicit approval in that conversation.**
+
 <!-- BEGIN:nextjs-agent-rules -->
 # This is NOT the Next.js you know
 

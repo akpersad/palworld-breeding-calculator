@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { PALS, type Pal } from "@/lib/data";
 import { bySlug, dossierOf, familyOf, neighborsOf } from "@/lib/paldex";
 import { BackButton } from "@/components/pal/BackButton";
+import { BoxCard } from "@/components/pal/BoxCard";
 import { BreedingDossier } from "@/components/pal/BreedingDossier";
 import { Hero } from "@/components/pal/Hero";
 import { VitalsCard } from "@/components/pal/VitalsCard";
@@ -24,7 +25,7 @@ export async function generateMetadata({
   if (!pal) return {};
   return {
     title: `${pal.name} · Hatchery`,
-    description: `${pal.name} breeding dossier: every parent pair, all breeding partners, vitals, and work suitability.`,
+    description: `${pal.name} breeding dossier: every parent pair, all breeding partners, partner skill, vitals, and work suitability.`,
   };
 }
 
@@ -47,6 +48,17 @@ export default async function PalPage({ params }: { params: Promise<{ slug: stri
 
       <main className="flex flex-col gap-4">
         <Hero pal={pal} d={d} />
+
+        <BoxCard pal={pal} />
+
+        <section className="rise-in-late">
+          <h2 className="px-1 mb-1.5 text-sm font-semibold text-ink-muted">Partner skill</h2>
+          <div className="rounded-(--radius-card) bg-surface border border-line p-4">
+            <p className="font-medium">{d.partner.name}</p>
+            <p className="text-sm text-ink-muted mt-0.5">{d.partner.desc}</p>
+          </div>
+        </section>
+
         <VitalsCard d={d} />
         <WorkCard d={d} />
 
