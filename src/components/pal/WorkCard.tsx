@@ -1,7 +1,8 @@
 import type { Dossier } from "@/lib/paldex";
 
-/** canonical in-game order; icons follow the app's 1.75-stroke line style */
-const WORK: { key: string; label: string; icon: React.ReactNode }[] = [
+/** canonical in-game order (matches dex.json's WORK_ORDER); icons follow the
+ * app's 1.75-stroke line style. Also consumed by the Pals directory tab. */
+export const WORK: { key: string; label: string; icon: React.ReactNode }[] = [
   {
     key: "kindling",
     label: "Kindling",

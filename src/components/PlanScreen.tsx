@@ -98,7 +98,7 @@ export function PlanScreen({
                 role="radio"
                 aria-checked={mode === m.id}
                 onClick={() => pickMode(m.id)}
-                className={`pressable h-9 px-3.5 rounded-full text-sm font-medium ${
+                className={`pressable flex-1 basis-0 min-w-0 min-h-9 px-2 py-1.5 rounded-full text-sm/tight font-medium text-center ${
                   mode === m.id
                     ? "bg-accent text-white"
                     : "bg-surface border border-line text-ink-muted"

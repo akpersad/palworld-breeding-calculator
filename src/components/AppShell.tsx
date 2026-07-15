@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { PALS, type Pal } from "@/lib/data";
 import { BreedScreen } from "./BreedScreen";
@@ -7,7 +8,13 @@ import { FindScreen } from "./FindScreen";
 import { PlanScreen } from "./PlanScreen";
 import { BoxScreen } from "./BoxScreen";
 
-type Tab = "breed" | "find" | "plan" | "box";
+// Lazy: keeps the directory's stats table (dex.json) out of the main bundle.
+// Mounted on first visit to the tab, then kept alive like the other screens.
+const PalsScreen = dynamic(() => import("./PalsScreen").then((m) => m.PalsScreen), {
+  loading: () => <p className="p-6 text-center text-ink-muted">Loading…</p>,
+});
+
+type Tab = "breed" | "find" | "plan" | "box" | "pals";
 
 const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   {
@@ -53,6 +60,19 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
       </>
     ),
   },
+  {
+    id: "pals",
+    label: "Pals",
+    icon: (
+      // directory grid
+      <>
+        <rect x="4" y="4" width="7" height="7" rx="1.5" />
+        <rect x="13" y="4" width="7" height="7" rx="1.5" />
+        <rect x="4" y="13" width="7" height="7" rx="1.5" />
+        <rect x="13" y="13" width="7" height="7" rx="1.5" />
+      </>
+    ),
+  },
 ];
 
 const TITLES: Record<Tab, string> = {
@@ -60,6 +80,7 @@ const TITLES: Record<Tab, string> = {
   find: "Find",
   plan: "Plan",
   box: "Box",
+  pals: "Pals",
 };
 
 // Survives the unmount when a pal link navigates away from "/", so coming
@@ -69,9 +90,11 @@ const session: { tab: Tab } = { tab: "breed" };
 
 export function AppShell() {
   const [tab, setTabState] = useState<Tab>(() => session.tab);
+  const [palsSeen, setPalsSeen] = useState(() => session.tab === "pals");
   const setTab = (t: Tab) => {
     session.tab = t;
     setTabState(t);
+    if (t === "pals") setPalsSeen(true);
   };
   const [planTarget, setPlanTarget] = useState<Pal | null>(null);
 
@@ -112,6 +135,11 @@ export function AppShell() {
         <div hidden={tab !== "box"}>
           <BoxScreen active={tab === "box"} />
         </div>
+        {palsSeen && (
+          <div hidden={tab !== "pals"}>
+            <PalsScreen />
+          </div>
+        )}
       </main>
 
       <nav
@@ -119,7 +147,7 @@ export function AppShell() {
         className="fixed bottom-0 inset-x-0 border-t border-line bg-surface-2/95 backdrop-blur-md"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
-        <div className="max-w-md mx-auto grid grid-cols-4">
+        <div className="max-w-md mx-auto grid grid-cols-5">
           {TABS.map((t) => {
             const active = tab === t.id;
             return (

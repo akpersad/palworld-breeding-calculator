@@ -5,6 +5,9 @@ import raw from "@/data/paldex.json";
 import { PALS, type Pal } from "./data";
 
 export interface Dossier {
+  /** element type(s), 1-2, canonical in-game names */
+  elements: string[];
+  partner: { name: string; desc: string };
   hp: number;
   atk: number;
   def: number;
