@@ -1,7 +1,32 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PALS, type Gender, type Pal } from "@/lib/data";
+
+/** Navigates to the pal's info page. Wrap an icon + name to make it tappable. */
+export function PalLink({
+  pal,
+  className = "",
+  decorative = false,
+  children,
+}: {
+  pal: Pal;
+  className?: string;
+  /** for a second link duplicating an adjacent text link: out of the a11y tree and tab order */
+  decorative?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <Link
+      href={`/pal/${pal.icon}`}
+      className={`pressable ${className}`}
+      {...(decorative ? { "aria-hidden": true, tabIndex: -1 } : {})}
+    >
+      {children}
+    </Link>
+  );
+}
 
 export function PalIcon({
   pal,
