@@ -1,9 +1,9 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { PALS, type Gender, type Pal } from "@/lib/data";
-import { clearBox, exportBox, getBox, importBox, ownedCount, toggleOwned, useBox } from "@/lib/box";
-import { PalIcon, PalLink, PalName, SearchInput } from "./ui";
+import { PALS, type Pal } from "@/lib/data";
+import { clearBox, exportBox, getBox, importBox, ownedCount, useBox } from "@/lib/box";
+import { GenderToggle, PalIcon, PalLink, PalName, SearchInput } from "./ui";
 
 const COLLAPSE_KEY = "hatchery.box.collapsed";
 
@@ -257,25 +257,5 @@ function OwnRow({ pal, owned }: { pal: Pal; owned: { m: boolean; f: boolean } | 
         <GenderToggle pal={pal} gender="FEMALE" on={owned?.f ?? false} />
       </div>
     </li>
-  );
-}
-
-function GenderToggle({ pal, gender, on }: { pal: Pal; gender: Gender; on: boolean }) {
-  const male = gender === "MALE";
-  return (
-    <button
-      aria-pressed={on}
-      aria-label={`${male ? "Male" : "Female"} ${pal.name}`}
-      onClick={() => toggleOwned(pal.internal, gender)}
-      className={`pressable w-11 h-11 rounded-full text-[17px] font-semibold border ${
-        on
-          ? male
-            ? "bg-male-soft text-male border-male"
-            : "bg-female-soft text-female border-female"
-          : "bg-transparent text-ink-muted border-line"
-      }`}
-    >
-      {male ? "♂" : "♀"}
-    </button>
   );
 }

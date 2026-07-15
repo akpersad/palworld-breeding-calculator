@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PALS, type Gender, type Pal } from "@/lib/data";
+import { toggleOwned } from "@/lib/box";
 
 /** Navigates to the pal's info page. Wrap an icon + name to make it tappable. */
 export function PalLink({
@@ -65,6 +66,27 @@ export function GenderMark({ gender, dim = false }: { gender: Gender; dim?: bool
     >
       {male ? "♂" : "♀"}
     </span>
+  );
+}
+
+/** ♂/♀ box-ownership toggle, used by the Box tab and the pal info pages. */
+export function GenderToggle({ pal, gender, on }: { pal: Pal; gender: Gender; on: boolean }) {
+  const male = gender === "MALE";
+  return (
+    <button
+      aria-pressed={on}
+      aria-label={`${male ? "Male" : "Female"} ${pal.name}`}
+      onClick={() => toggleOwned(pal.internal, gender)}
+      className={`pressable w-11 h-11 rounded-full text-[17px] font-semibold border ${
+        on
+          ? male
+            ? "bg-male-soft text-male border-male"
+            : "bg-female-soft text-female border-female"
+          : "bg-transparent text-ink-muted border-line"
+      }`}
+    >
+      {male ? "♂" : "♀"}
+    </button>
   );
 }
 
