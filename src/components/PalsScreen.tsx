@@ -23,9 +23,10 @@ type Dir = "asc" | "desc";
 
 const defaultDir = (sort: SortKey): Dir => (sort === "number" ? "asc" : "desc");
 
-const chipClass = (active: boolean) =>
-  `pressable h-9 px-3.5 rounded-full text-sm font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
-    active ? "bg-accent text-white" : "bg-surface border border-line text-ink-muted"
+/** filter select: accent text while a filter is active so state stays visible */
+const filterClass = (active: boolean) =>
+  `flex-1 min-w-0 h-9 px-3 rounded-full bg-surface border text-sm font-medium ${
+    active ? "border-accent text-accent" : "border-line"
   }`;
 
 export function PalsScreen() {
@@ -75,61 +76,33 @@ export function PalsScreen() {
     <div className="flex flex-col gap-3">
       <SearchInput value={query} onChange={setQuery} />
 
-      <div
-        role="group"
-        aria-label="Filter by element"
-        className="flex gap-1.5 overflow-x-auto -mx-4 px-4"
-      >
-        {ELEMENT_ORDER.map((el) => {
-          const active = element === el;
-          return (
-            <button
-              key={el}
-              aria-pressed={active}
-              onClick={() => setElement(active ? null : el)}
-              className={chipClass(active)}
-            >
-              <span
-                aria-hidden="true"
-                className="w-2 h-2 rounded-full"
-                style={{ background: ELEMENT_COLOR[el] }}
-              />
+      <div className="flex gap-2">
+        <select
+          aria-label="Filter by element type"
+          value={element ?? ""}
+          onChange={(e) => setElement(e.target.value || null)}
+          className={filterClass(element !== null)}
+        >
+          <option value="">All types</option>
+          {ELEMENT_ORDER.map((el) => (
+            <option key={el} value={el}>
               {el}
-            </button>
-          );
-        })}
-      </div>
-
-      <div
-        role="group"
-        aria-label="Filter by work suitability"
-        className="flex gap-1.5 overflow-x-auto -mx-4 px-4"
-      >
-        {WORK.map((w, i) => {
-          const active = workIdx === i;
-          return (
-            <button
-              key={w.key}
-              aria-pressed={active}
-              onClick={() => pickWork(active ? null : i)}
-              className={chipClass(active)}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                className="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                {w.icon}
-              </svg>
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Filter by work suitability"
+          value={workIdx ?? ""}
+          onChange={(e) => pickWork(e.target.value === "" ? null : Number(e.target.value))}
+          className={filterClass(workIdx !== null)}
+        >
+          <option value="">Any work</option>
+          {WORK.map((w, i) => (
+            <option key={w.key} value={i}>
               {w.label}
-            </button>
-          );
-        })}
+            </option>
+          ))}
+        </select>
       </div>
 
       <div className="flex items-center gap-2">
