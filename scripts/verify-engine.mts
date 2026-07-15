@@ -1,5 +1,5 @@
 /* Engine verification: run with `npx tsx scripts/verify-engine.mts` */
-import { PALS, byInternal, childOf, childrenOf, parentsOf } from "../src/lib/data";
+import { PALS, childOf, childrenOf, parentsOf } from "../src/lib/data";
 import { planFor, pairStatus, M, F, type GenderMask } from "../src/lib/planner";
 
 let failures = 0;

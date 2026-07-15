@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import { PALS, type Gender, type Pal } from "@/lib/data";
 import { clearBox, exportBox, getBox, importBox, ownedCount, toggleOwned, useBox } from "@/lib/box";
-import { PalIcon, PalName, SearchInput } from "./ui";
+import { PalIcon, PalLink, PalName, SearchInput } from "./ui";
 
 const COLLAPSE_KEY = "hatchery.box.collapsed";
 
@@ -52,9 +52,11 @@ export function BoxScreen({ active }: { active: boolean }) {
   // Searching means hunting for a row, so a collapsed box section still opens.
   const showOwnedRows = !collapsed || query.trim() !== "";
 
+  const flashTimer = useRef<number | null>(null);
   const flash = (msg: string) => {
     setNotice(msg);
-    window.setTimeout(() => setNotice(null), 2500);
+    if (flashTimer.current) window.clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setNotice(null), 2500);
   };
 
   const onExport = async () => {
@@ -84,8 +86,16 @@ export function BoxScreen({ active }: { active: boolean }) {
     }
   };
 
-  const onImportFile = async (file: File) =>
-    onImportText(await file.text(), "No pals found in that file. It should be a Hatchery box export.");
+  const onImportFile = async (file: File) => {
+    let text = "";
+    try {
+      text = await file.text();
+    } catch {
+      flash("Couldn't read that file. Try exporting it again.");
+      return;
+    }
+    onImportText(text, "No pals found in that file. It should be a Hatchery box export.");
+  };
 
   const onImportClipboard = async () => {
     let text = "";
@@ -145,7 +155,7 @@ export function BoxScreen({ active }: { active: boolean }) {
 
       {count === 0 && !query && (
         <p className="px-1 text-sm text-ink-muted">
-          Tap ♂ or ♀ on a pal to mark what you own. Everything is saved on this device only.
+          Tap ♂ or ♀ on a pal to mark what you own. Everything is saved automatically.
         </p>
       )}
 
@@ -238,8 +248,10 @@ export function BoxScreen({ active }: { active: boolean }) {
 function OwnRow({ pal, owned }: { pal: Pal; owned: { m: boolean; f: boolean } | undefined }) {
   return (
     <li className="flex items-center gap-3 p-2.5 pl-3 not-first:border-t not-first:border-line">
-      <PalIcon pal={pal} size={40} />
-      <PalName pal={pal} />
+      <PalLink pal={pal} className="flex items-center gap-3 min-w-0 flex-1">
+        <PalIcon pal={pal} size={40} />
+        <PalName pal={pal} />
+      </PalLink>
       <div className="ml-auto flex gap-1.5 shrink-0">
         <GenderToggle pal={pal} gender="MALE" on={owned?.m ?? false} />
         <GenderToggle pal={pal} gender="FEMALE" on={owned?.f ?? false} />

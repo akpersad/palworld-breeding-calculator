@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { PALS, type Pal } from "@/lib/data";
 import { BreedScreen } from "./BreedScreen";
 import { FindScreen } from "./FindScreen";
 import { PlanScreen } from "./PlanScreen";
@@ -61,8 +62,34 @@ const TITLES: Record<Tab, string> = {
   box: "Box",
 };
 
+// Survives the unmount when a pal link navigates away from "/", so coming
+// back lands on the same tab. Module state resets on a full reload, which
+// keeps the first client render identical to the server-rendered default.
+const session: { tab: Tab } = { tab: "breed" };
+
 export function AppShell() {
-  const [tab, setTab] = useState<Tab>("breed");
+  const [tab, setTabState] = useState<Tab>(() => session.tab);
+  const setTab = (t: Tab) => {
+    session.tab = t;
+    setTabState(t);
+  };
+  const [planTarget, setPlanTarget] = useState<Pal | null>(null);
+
+  // A pal page's "Plan a breeding path" link lands here as /?plan=slug.
+  // One-shot URL -> state sync, applied after mount (not during render)
+  // so hydration matches the statically prerendered breed tab.
+  /* eslint-disable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    const slug = new URLSearchParams(window.location.search).get("plan");
+    if (!slug) return;
+    const pal = PALS.find((p) => p.icon === slug && !p.dup);
+    if (pal) {
+      setPlanTarget(pal);
+      setTab("plan");
+    }
+    window.history.replaceState(null, "", "/");
+  }, []);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   return (
     <div className="flex flex-col min-h-dvh w-full max-w-md mx-auto">
@@ -80,7 +107,7 @@ export function AppShell() {
           <FindScreen />
         </div>
         <div hidden={tab !== "plan"}>
-          <PlanScreen goToBox={() => setTab("box")} />
+          <PlanScreen goToBox={() => setTab("box")} initialTarget={planTarget} />
         </div>
         <div hidden={tab !== "box"}>
           <BoxScreen active={tab === "box"} />

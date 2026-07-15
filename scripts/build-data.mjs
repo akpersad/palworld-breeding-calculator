@@ -1,8 +1,10 @@
 // Builds the app's compact dataset from the raw PalCalc v1.17.4 dumps in data/.
 //   node scripts/build-data.mjs
 // Outputs:
-//   src/data/pals.json  — pal roster + base64 upper-triangular child matrix + gendered exceptions
-//   public/pals/*.png   — icons copied from data/pal-icons with slugified names
+//   src/data/pals.json   — pal roster + base64 upper-triangular child matrix + gendered exceptions
+//   src/data/paldex.json — per-pal dossier (stats, work, passives) for the pal info pages;
+//                          kept separate so it only loads server-side, never in the client bundle
+//   public/pals/*.png    — icons copied from data/pal-icons with slugified names
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -103,6 +105,54 @@ const out = {
 
 fs.mkdirSync(path.join(root, "src/data"), { recursive: true });
 fs.writeFileSync(path.join(root, "src/data/pals.json"), JSON.stringify(out));
+
+// Per-pal dossier for /pal/[slug]. CraftSpeed is 0 for every pal in the dump, so it's dropped.
+const passiveByInternal = new Map(db.PassiveSkills.map((s) => [s.InternalName, s]));
+const WORK_KEYS = {
+  Kindling: "kindling",
+  Watering: "watering",
+  Planting: "planting",
+  GenerateElectricity: "electricity",
+  Handiwork: "handiwork",
+  Gathering: "gathering",
+  Lumbering: "lumbering",
+  Mining: "mining",
+  MedicineProduction: "medicine",
+  Cooling: "cooling",
+  Transporting: "transporting",
+  Farming: "farming",
+};
+
+const dossiers = {};
+for (const p of pals) {
+  const work = {};
+  for (const [key, short] of Object.entries(WORK_KEYS)) {
+    if (p.WorkSuitability[key] > 0) work[short] = p.WorkSuitability[key];
+  }
+  dossiers[p.InternalName] = {
+    hp: p.Hp,
+    atk: p.Attack,
+    def: p.Defense,
+    food: p.FoodAmount,
+    stamina: p.Stamina,
+    run: p.RunSpeed,
+    // -1 marks unrideable; normalize to 0 so the UI can just test truthiness
+    ride: p.RideSprintSpeed > 0 ? p.RideSprintSpeed : 0,
+    price: p.Price,
+    power: p.BreedingPower,
+    size: p.Size,
+    nocturnal: p.Nocturnal,
+    wild: p.MaxWildLevel > 0 ? [p.MinWildLevel, p.MaxWildLevel] : null,
+    work,
+    passives: (p.GuaranteedPassivesInternalIds ?? []).map((id) => {
+      const s = passiveByInternal.get(id);
+      if (!s) throw new Error(`unknown passive ${id} on ${p.Name}`);
+      return { name: s.Name, desc: s.Description ?? "" };
+    }),
+  };
+}
+fs.writeFileSync(path.join(root, "src/data/paldex.json"), JSON.stringify(dossiers));
+
 console.log(
-  `${N} pals, ${filled} pairs, ${exceptions.length} gendered exceptions, matrix ${Math.round(tri.byteLength / 1024)}KB raw`
+  `${N} pals, ${filled} pairs, ${exceptions.length} gendered exceptions, matrix ${Math.round(tri.byteLength / 1024)}KB raw, dossier ${Math.round(fs.statSync(path.join(root, "src/data/paldex.json")).size / 1024)}KB`
 );

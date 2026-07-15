@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { PALS, parentsOf, type Pal } from "@/lib/data";
 import { ownedCount, toOwnedMap, useBox } from "@/lib/box";
 import { planDepth, planFor, type PlanMode } from "@/lib/planner";
 import { reconcilePlan } from "@/lib/plan-cache";
-import { EmptyState, GenderMark, PalIcon, PalName, PickerButton, PalPicker } from "./ui";
+import { EmptyState, GenderMark, PalIcon, PalLink, PalName, PickerButton, PalPicker } from "./ui";
 
 const MODE_KEY = "hatchery.planmode.v1";
 
@@ -35,10 +35,31 @@ function savedMode(): PlanMode {
   return saved === "generations" || saved === "rarity" ? saved : "steps";
 }
 
-export function PlanScreen({ goToBox }: { goToBox: () => void }) {
-  const [target, setTarget] = useState<Pal | null>(null);
+// Keeps the target across client-side trips to pal pages (the screen unmounts
+// while a pal page is open). Resets on a full reload.
+const session: { target: Pal | null } = { target: null };
+
+export function PlanScreen({
+  goToBox,
+  initialTarget = null,
+}: {
+  goToBox: () => void;
+  initialTarget?: Pal | null;
+}) {
+  const [target, setTarget] = useState<Pal | null>(() => session.target);
+  useEffect(() => {
+    session.target = target;
+  }, [target]);
   const [picking, setPicking] = useState(false);
   const [mode, setMode] = useState<PlanMode>(savedMode);
+
+  // Adopt a target handed in from a pal page's "Plan a breeding path" link
+  // (/?plan=slug). Render-time state adjustment, same pattern as BoxScreen.
+  const [prevInitial, setPrevInitial] = useState<Pal | null>(null);
+  if (initialTarget !== prevInitial) {
+    setPrevInitial(initialTarget);
+    if (initialTarget) setTarget(initialTarget);
+  }
   const box = useBox();
   const owned = useMemo(() => toOwnedMap(box), [box]);
   const plan = useMemo(
@@ -174,8 +195,10 @@ export function PlanScreen({ goToBox }: { goToBox: () => void }) {
                     >
                       <path d="M12 5v14m0 0-5-5m5 5 5-5" />
                     </svg>
-                    <PalIcon pal={child} size={36} />
-                    <PalName pal={child} />
+                    <PalLink pal={child} className="flex items-center gap-2 min-w-0">
+                      <PalIcon pal={child} size={36} />
+                      <PalName pal={child} />
+                    </PalLink>
                     {step.child === plan.target && (
                       <span className="ml-auto shrink-0 text-xs font-semibold text-accent bg-accent-soft rounded-full px-2.5 py-1">
                         target
@@ -220,7 +243,7 @@ function Parent({
   fromBox: boolean;
 }) {
   return (
-    <span className="flex items-center gap-1.5 min-w-0 flex-1">
+    <PalLink pal={pal} className="flex items-center gap-1.5 min-w-0 flex-1">
       <PalIcon pal={pal} size={36} />
       <span className="min-w-0 flex flex-col">
         <span className="flex items-center gap-1 min-w-0">
@@ -229,6 +252,6 @@ function Parent({
         </span>
         <span className="text-xs text-ink-muted">{fromBox ? "from your box" : "bred above"}</span>
       </span>
-    </span>
+    </PalLink>
   );
 }

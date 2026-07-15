@@ -1,14 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { childrenOf, PALS, type Pal } from "@/lib/data";
 import { toOwnedMap, useBox } from "@/lib/box";
 import { mismatchNeeds, pairStatus } from "@/lib/planner";
-import { EmptyState, GenderMark, PalIcon, PalName, PickerButton, PalPicker } from "./ui";
+import { EmptyState, GenderMark, PalIcon, PalLink, PalName, PickerButton, PalPicker } from "./ui";
+
+// Keeps the chosen parents across client-side trips to pal pages (the screen
+// unmounts while a pal page is open). Resets on a full reload.
+const session: { a: Pal | null; b: Pal | null } = { a: null, b: null };
 
 export function BreedScreen() {
-  const [a, setA] = useState<Pal | null>(null);
-  const [b, setB] = useState<Pal | null>(null);
+  const [a, setA] = useState<Pal | null>(() => session.a);
+  const [b, setB] = useState<Pal | null>(() => session.b);
+  useEffect(() => {
+    session.a = a;
+    session.b = b;
+  }, [a, b]);
   const [picking, setPicking] = useState<"a" | "b" | null>(null);
   const box = useBox();
 
@@ -35,25 +43,27 @@ export function BreedScreen() {
             return (
               <div
                 key={`${r.child}-${r.requires?.aGender ?? ""}`}
-                className="flex items-center gap-3 p-4 not-first:border-t not-first:border-line"
+                className="not-first:border-t not-first:border-line"
               >
-                <PalIcon pal={child} size={56} />
-                <div className="min-w-0">
-                  <PalName pal={child} />
-                  {r.requires ? (
-                    <p className="text-sm text-ink-muted mt-0.5 flex items-center gap-1.5 flex-wrap">
-                      needs
-                      <GenderMark gender={r.requires.aGender} />
-                      {PALS[r.requires.a].name} and
-                      <GenderMark gender={r.requires.bGender} />
-                      {PALS[r.requires.b].name}
-                    </p>
-                  ) : (
-                    <p className="text-sm text-ink-muted mt-0.5">
-                      {a.name} × {b.name}
-                    </p>
-                  )}
-                </div>
+                <PalLink pal={child} className="flex items-center gap-3 p-4 hover:bg-bg">
+                  <PalIcon pal={child} size={56} />
+                  <div className="min-w-0">
+                    <PalName pal={child} />
+                    {r.requires ? (
+                      <p className="text-sm text-ink-muted mt-0.5 flex items-center gap-1.5 flex-wrap">
+                        needs
+                        <GenderMark gender={r.requires.aGender} />
+                        {PALS[r.requires.a].name} and
+                        <GenderMark gender={r.requires.bGender} />
+                        {PALS[r.requires.b].name}
+                      </p>
+                    ) : (
+                      <p className="text-sm text-ink-muted mt-0.5">
+                        {a.name} × {b.name}
+                      </p>
+                    )}
+                  </div>
+                </PalLink>
               </div>
             );
           })}

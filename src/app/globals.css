@@ -17,6 +17,13 @@
   --warning: oklch(0.62 0.13 75);
   --warning-soft: oklch(0.95 0.04 85);
   --danger: oklch(0.53 0.18 25);
+  /* paldex rarity tiers (pal info pages) */
+  --tier-rare: oklch(0.48 0.12 265);
+  --tier-rare-soft: oklch(0.93 0.035 265);
+  --tier-epic: oklch(0.5 0.15 310);
+  --tier-epic-soft: oklch(0.94 0.035 310);
+  --tier-legendary: oklch(0.55 0.12 82);
+  --tier-legendary-soft: oklch(0.94 0.05 85);
   --shadow-float:
     0 1px 2px oklch(0.35 0.03 152 / 0.06), 0 4px 8px oklch(0.35 0.03 152 / 0.06),
     0 12px 24px oklch(0.35 0.03 152 / 0.08);
@@ -39,6 +46,12 @@
     --warning: oklch(0.78 0.12 80);
     --warning-soft: oklch(0.3 0.04 80);
     --danger: oklch(0.68 0.16 25);
+    --tier-rare: oklch(0.75 0.1 265);
+    --tier-rare-soft: oklch(0.3 0.045 265);
+    --tier-epic: oklch(0.76 0.12 310);
+    --tier-epic-soft: oklch(0.31 0.05 310);
+    --tier-legendary: oklch(0.8 0.11 85);
+    --tier-legendary-soft: oklch(0.32 0.05 85);
     --shadow-float: 0 0 0 0 transparent;
   }
 }
@@ -59,6 +72,12 @@
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
   --color-danger: var(--danger);
+  --color-tier-rare: var(--tier-rare);
+  --color-tier-rare-soft: var(--tier-rare-soft);
+  --color-tier-epic: var(--tier-epic);
+  --color-tier-epic-soft: var(--tier-epic-soft);
+  --color-tier-legendary: var(--tier-legendary);
+  --color-tier-legendary-soft: var(--tier-legendary-soft);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
   --font-display: var(--font-fraunces);
@@ -117,6 +136,27 @@ dialog::backdrop {
   }
   dialog[open] {
     animation: sheet-in 240ms var(--ease-out-quint);
+  }
+  /* pal-page hero: the gender-ratio arcs sweep in around the portrait.
+     Each arc sets --o to its resting dashoffset; pathLength is 1. */
+  .ring-arc {
+    animation: ring-draw 800ms var(--ease-out-quint) both;
+  }
+  .ring-arc-late {
+    animation-delay: 120ms;
+  }
+  .rise-in-late {
+    animation: rise-in 300ms var(--ease-out-quint) 250ms both;
+  }
+}
+
+@keyframes ring-draw {
+  from {
+    stroke-dashoffset: calc(var(--o) + 1);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
   }
 }
 

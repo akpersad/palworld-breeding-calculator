@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { PALS, parentsOf, type Pal, type ParentPair } from "@/lib/data";
 import { toOwnedMap, useBox } from "@/lib/box";
 import { mismatchNeeds, pairStatus, type PairStatus } from "@/lib/planner";
-import { EmptyState, GenderMark, PalIcon, PalName, PickerButton, PalPicker } from "./ui";
+import { EmptyState, GenderMark, PalIcon, PalLink, PalName, PickerButton, PalPicker } from "./ui";
 
 const GROUPS: { status: PairStatus; title: string }[] = [
   { status: "ready", title: "Ready now" },
@@ -15,8 +15,15 @@ const GROUPS: { status: PairStatus; title: string }[] = [
 
 const MISSING_PREVIEW = 20;
 
+// Keeps the target across client-side trips to pal pages (the screen unmounts
+// while a pal page is open). Resets on a full reload.
+const session: { target: Pal | null } = { target: null };
+
 export function FindScreen() {
-  const [target, setTarget] = useState<Pal | null>(null);
+  const [target, setTarget] = useState<Pal | null>(() => session.target);
+  useEffect(() => {
+    session.target = target;
+  }, [target]);
   const [picking, setPicking] = useState(false);
   const [showAllMissing, setShowAllMissing] = useState(false);
   const box = useBox();
@@ -129,12 +136,20 @@ function PairRow({
   return (
     <li className="p-3 not-first:border-t not-first:border-line">
       <div className="flex items-center gap-2.5 min-w-0">
-        <PalIcon pal={a} size={36} />
+        <PalLink pal={a} decorative>
+          <PalIcon pal={a} size={36} />
+        </PalLink>
         <span className="text-ink-muted shrink-0">×</span>
-        <PalIcon pal={b} size={36} />
+        <PalLink pal={b} decorative>
+          <PalIcon pal={b} size={36} />
+        </PalLink>
         <span className="min-w-0 flex flex-col text-sm leading-snug">
-          <PalName pal={a} />
-          <PalName pal={b} />
+          <PalLink pal={a}>
+            <PalName pal={a} />
+          </PalLink>
+          <PalLink pal={b}>
+            <PalName pal={b} />
+          </PalLink>
         </span>
         {status === "ready" && (
           <span className="ml-auto shrink-0 text-xs font-semibold text-accent bg-accent-soft rounded-full px-2.5 py-1">
