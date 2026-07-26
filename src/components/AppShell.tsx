@@ -7,6 +7,7 @@ import { BreedScreen } from "./BreedScreen";
 import { FindScreen } from "./FindScreen";
 import { PlanScreen } from "./PlanScreen";
 import { BoxScreen } from "./BoxScreen";
+import { AccountMenu } from "./AccountMenu";
 
 // Lazy: keeps the directory's stats table (dex.json) out of the main bundle.
 // Mounted on first visit to the tab, then kept alive like the other screens.
@@ -116,9 +117,12 @@ export function AppShell() {
 
   return (
     <div className="flex flex-col min-h-dvh w-full max-w-md mx-auto">
-      <header className="flex items-baseline justify-between px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-2">
+      <header className="flex items-center justify-between px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-2">
         <h1 className="text-2xl font-semibold">{TITLES[tab]}</h1>
-        <span className="font-display text-lg text-accent select-none">Hatchery</span>
+        <div className="flex items-center gap-2.5">
+          <span className="font-display text-lg text-accent select-none">Hatchery</span>
+          <AccountMenu />
+        </div>
       </header>
 
       {/* all screens stay mounted so picks survive tab hops mid-game */}
