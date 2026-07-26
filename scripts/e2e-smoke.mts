@@ -1,0 +1,161 @@
+/**
+ * End-to-end smoke of the auth + per-user sync flow against a throwaway dev
+ * server. Persistence is forced in-memory (BOX_STORE=memory) so nothing can
+ * touch real Redis (see AGENTS.md).
+ *
+ *   npm run e2e   (or: npx tsx scripts/e2e-smoke.mts)
+ *
+ * Covers: gate redirect, invite-code signup, box toggle syncing to the
+ * server, a fresh browser state pulling it back, sign out, wrong password,
+ * wrong invite, sign back in, and a second account getting an empty box.
+ */
+import { spawn } from "node:child_process";
+import { chromium, type Locator, type Page } from "playwright";
+
+const PORT = 3877;
+const BASE = `http://localhost:${PORT}`;
+const INVITE = "test-invite";
+const PASSWORD = "hunter2hunter2";
+
+function fail(msg: string): never {
+  throw new Error(msg);
+}
+
+async function waitForServer(): Promise<void> {
+  for (let i = 0; i < 120; i++) {
+    try {
+      const res = await fetch(`${BASE}/api/login`, { method: "POST", body: "{}" });
+      if (res.status < 500) return;
+    } catch {
+      // not up yet
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  fail("dev server never came up");
+}
+
+async function signIn(page: Page, username: string, password: string) {
+  await page.goto(`${BASE}/login`);
+  await page.fill("#username", username);
+  await page.fill("#password", password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+}
+
+async function signUp(page: Page, username: string, invite: string) {
+  await page.goto(`${BASE}/login`);
+  await page.getByRole("button", { name: /Create account$/ }).click();
+  await page.fill("#username", username);
+  await page.fill("#password", PASSWORD);
+  await page.fill("#invite", invite);
+  await page.getByRole("button", { name: "Create account", exact: true }).click();
+}
+
+async function openBoxTab(page: Page) {
+  await page.getByRole("navigation", { name: "Main" }).getByText("Box").click();
+}
+
+async function waitPressed(toggle: Locator) {
+  for (let i = 0; i < 40; i++) {
+    if ((await toggle.getAttribute("aria-pressed")) === "true") return;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  fail("toggle never showed as pressed");
+}
+
+async function maleLamballToggle(page: Page) {
+  await openBoxTab(page);
+  // Role query, not label: inactive tabs stay mounted (hidden) and role
+  // queries are the ones that skip them.
+  await page.getByRole("searchbox", { name: "Search pals" }).fill("Lamball");
+  return page.getByRole("button", { name: "Male Lamball" }).first();
+}
+
+const server = spawn("npx", ["next", "dev", "-p", String(PORT)], {
+  env: {
+    ...process.env,
+    BOX_STORE: "memory", // hard guard: no Redis, ever, in this run
+    AUTH_SECRET: "e2e-test-secret",
+    INVITE_CODE: INVITE,
+  },
+  stdio: "ignore",
+  detached: true,
+});
+let stopped = false;
+const stop = () => {
+  if (stopped || !server.pid) return;
+  stopped = true;
+  try {
+    process.kill(-server.pid, "SIGTERM");
+  } catch {
+    // already gone
+  }
+};
+process.on("exit", stop);
+
+try {
+  await waitForServer();
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+
+  // 1. Gate: anonymous visit lands on /login.
+  await page.goto(BASE);
+  await page.waitForURL("**/login");
+  console.log("ok: gate redirects to /login");
+
+  // 2. Wrong invite code is rejected.
+  await signUp(page, "andrew", "wrong-code");
+  await page.getByRole("alert").waitFor();
+  console.log("ok: wrong invite rejected");
+
+  // 3. Signup with the real invite lands in the app.
+  await signUp(page, "andrew", INVITE);
+  await page.waitForURL(`${BASE}/`);
+  console.log("ok: signup succeeds");
+
+  // 4. Toggle a pal and let the debounced push flush.
+  const toggle = await maleLamballToggle(page);
+  await toggle.click();
+  if ((await toggle.getAttribute("aria-pressed")) !== "true") fail("toggle did not press");
+  await page.waitForTimeout(2500);
+  console.log("ok: pal toggled");
+
+  // 5. Wipe local state; a reload must pull the box back from the server.
+  await page.evaluate(() => window.localStorage.clear());
+  await page.reload();
+  await waitPressed(await maleLamballToggle(page));
+  console.log("ok: box pulled from server after local wipe");
+
+  // 6. Sign out; the app is gated again.
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.waitForURL("**/login");
+  await page.goto(BASE);
+  await page.waitForURL("**/login");
+  console.log("ok: sign out gates the app");
+
+  // 7. Wrong password is rejected, right one gets the box back.
+  await signIn(page, "andrew", "not-the-password");
+  await page.getByRole("alert").waitFor();
+  console.log("ok: wrong password rejected");
+  await signIn(page, "andrew", PASSWORD);
+  await page.waitForURL(`${BASE}/`);
+  await waitPressed(await maleLamballToggle(page));
+  console.log("ok: sign back in restores the box");
+
+  // 8. A second account does not see the first account's pals.
+  await openBoxTab(page);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.waitForURL("**/login");
+  await signUp(page, "friend", INVITE);
+  await page.waitForURL(`${BASE}/`);
+  await page.waitForTimeout(1000); // let the first pull settle
+  const other = await maleLamballToggle(page);
+  if ((await other.getAttribute("aria-pressed")) !== "false") {
+    fail("second account saw the first account's box");
+  }
+  console.log("ok: second account starts with an empty box");
+
+  await browser.close();
+  console.log("\nsmoke passed");
+} finally {
+  stop();
+}
