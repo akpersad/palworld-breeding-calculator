@@ -89,8 +89,9 @@ my three Direhowls should I use") it needs to become a list of individuals:
 **Value: medium / Effort: small-medium**
 
 A second world means a second box. Local: namespace the storage key. Sync:
-namespace the Redis key. UI: a box switcher in the Box tab. Cheap now, annoying
-to retrofit after passives data piles up.
+the Redis key already reserves the slot (`hatchery:box:<user>:default`; add
+more box names). UI: a box switcher in the Box tab. Cheap now, annoying to
+retrofit after passives data piles up.
 
 ### 2.3 Save-file import (desktop)
 **Value: high / Effort: very large / Research**
@@ -132,18 +133,18 @@ tombstones) merged server-side turns that from "one device's session lost" into
 ### 3.3 Passkey login (WebAuthn)
 **Value: medium / Effort: medium**
 
-Replace the typed password with Face ID via passkeys. Kills the last login
-friction on iPhone and removes the shared secret entirely. The cookie
-mechanism stays; only /login and /api/login change. Needs a small amount of
-credential storage (the same Redis).
+Replace per-account passwords with Face ID via passkeys. Kills the last login
+friction on iPhone and gives accounts a recovery story (today a forgotten
+password means deleting the `hatchery:user:<name>` record so the friend can
+re-sign up; their box survives). The session-cookie mechanism stays; /login,
+/api/login, /api/signup change, credentials store next to the account record.
 
 ### 3.4 CI on GitHub Actions
 **Value: medium / Effort: small**
 
-`tsc`, `eslint`, `verify-engine.mts`, and a Playwright smoke (login → toggle →
-sync round trip with BOX_STORE=memory) on every push. The Playwright helpers
-already exist as throwaway scripts; check them in as `npm run e2e` instead of
-rewriting them each session.
+`tsc`, `eslint`, `verify-engine.mts`, and `npm run e2e` (checked in 2026-07:
+signup → toggle → sync → sign out → second account, against the in-memory
+store) on every push. The pieces all exist; this is just the workflow file.
 
 ---
 
@@ -227,6 +228,8 @@ from anywhere imports directly.
 | 5 | 1.1 passive planning | The moat; nothing else out there does this against *your* box |
 | 6 | 3.1 sync status, 2.2 multi-box, 5.3 filters | Fast follows, mostly independent |
 
-Items deliberately not listed: accounts/multi-user, monetization, analytics,
-social features. Personal tool; the locked decisions still stand except where
-noted (sync softened "no backend" with approval, 2026-07-13).
+Items deliberately not listed: monetization, analytics, social features.
+Personal tool; the locked decisions still stand except where noted (sync
+softened "no backend" with approval, 2026-07-13; accounts/multi-user shipped
+with approval, 2026-07-26, to launch to the friend group — invite-only
+homegrown auth, per-user boxes, see README "Auth & accounts").
