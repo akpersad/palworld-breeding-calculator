@@ -10,12 +10,18 @@ import { sanitizeBox, type BoxData, type BoxRecord } from "./box-shared";
  * saved data survives future dataset updates. localStorage is the source of
  * truth and works offline; when the server has a store configured (/api/box),
  * changes also sync across devices, last-write-wins by updatedAt.
+ *
+ * Boxes are per-account: USER_KEY remembers which account this device's cache
+ * belongs to, every push is stamped with it (the server rejects mismatches),
+ * and logging in as a different account resets the local cache.
  */
 const KEY = "hatchery.box.v1";
 const UPDATED_KEY = "hatchery.box.updatedAt";
+const USER_KEY = "hatchery.box.user";
 
 let cache: BoxData | null = null;
 let updatedAt: number | null = null;
+let user: string | null | undefined; // undefined = not read yet
 const listeners = new Set<() => void>();
 
 function notify() {
@@ -38,6 +44,36 @@ function readUpdatedAt(): number {
   if (typeof window === "undefined") return 0;
   updatedAt = Number(window.localStorage.getItem(UPDATED_KEY)) || 0;
   return updatedAt;
+}
+
+function readUser(): string | null {
+  if (user !== undefined) return user;
+  if (typeof window === "undefined") return null;
+  user = window.localStorage.getItem(USER_KEY);
+  return user;
+}
+
+function writeUser(username: string) {
+  user = username;
+  try {
+    window.localStorage.setItem(USER_KEY, username);
+  } catch {
+    // in-memory value still applies for this session
+  }
+  notify();
+}
+
+/**
+ * Called by the login screen after a successful sign-in. Signing in as a
+ * different account than the cache belongs to resets the local box so the
+ * first pull loads the new account's data; a first-ever sign-in on this
+ * device (no stamp) keeps any pre-auth local data, which the sync then
+ * claims for the account.
+ */
+export function adoptSessionUser(username: string) {
+  const prev = readUser();
+  writeUser(username);
+  if (prev && prev !== username) persist({}, 0);
 }
 
 function persist(data: BoxData, stamp: number) {
@@ -101,6 +137,13 @@ function schedulePush() {
   }, 1500);
 }
 
+/** The cookie no longer verifies (rotated secret, cleared cookie): stop
+ * syncing and let the login screen re-establish who this is. */
+function sessionExpired() {
+  syncEnabled = false;
+  window.location.assign("/login");
+}
+
 async function push() {
   if (!syncEnabled) return;
   try {
@@ -108,9 +151,13 @@ async function push() {
     const res = await fetch("/api/box", {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(record),
+      body: JSON.stringify({ ...record, user: readUser() ?? undefined }),
       keepalive: true,
     });
+    if (res.status === 401) return sessionExpired();
+    // The session belongs to a different account than this cache; a pull
+    // reconciles (adopts the account's box) instead of writing over it.
+    if (res.status === 409) return void pull();
     if (!res.ok) return;
     const json = (await res.json()) as { enabled: boolean; record?: BoxRecord | null };
     if (!json.enabled) {
@@ -128,13 +175,29 @@ async function pull() {
   if (!syncEnabled) return;
   try {
     const res = await fetch("/api/box");
+    if (res.status === 401) return sessionExpired();
     if (!res.ok) return;
-    const json = (await res.json()) as { enabled: boolean; record?: BoxRecord | null };
+    const json = (await res.json()) as {
+      enabled: boolean;
+      user?: string;
+      record?: BoxRecord | null;
+    };
     if (!json.enabled) {
       syncEnabled = false;
       return;
     }
     const remote = json.record ?? null;
+    if (typeof json.user === "string") {
+      const localUser = readUser();
+      if (localUser && localUser !== json.user) {
+        // The session is another account's; drop this cache and take that
+        // account's box wholesale rather than merging by timestamp.
+        writeUser(json.user);
+        persist(remote ? sanitizeBox(remote.data) : {}, remote?.updatedAt ?? 0);
+        return;
+      }
+      if (!localUser) writeUser(json.user);
+    }
     const local = readUpdatedAt();
     if (!remote) {
       if (Object.keys(read()).length > 0) void push();
@@ -170,6 +233,23 @@ export function useBox(): BoxData {
 /** Synchronous read of the current box, for non-reactive snapshots. */
 export function getBox(): BoxData {
   return read();
+}
+
+/** The account this device's cache belongs to; null before any sign-in. */
+export function getSessionUser(): string | null {
+  return readUser();
+}
+
+/** Reactive version of getSessionUser, safe across hydration. */
+export function useSessionUser(): string | null {
+  return useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    readUser,
+    () => null
+  );
 }
 
 export function toggleOwned(internal: string, gender: Gender) {

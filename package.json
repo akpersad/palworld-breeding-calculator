@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "e2e": "npx tsx scripts/e2e-smoke.mts",
     "data": "node scripts/build-data.mjs"
   },
   "dependencies": {

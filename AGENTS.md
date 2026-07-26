@@ -5,8 +5,8 @@
 **BEFORE running any dev server, test, or script that loads the app:**
 
 - **NEVER seed or modify box localStorage in a browser pointed at a server using `.env.local`. The sync path (`src/lib/box.ts` → `/api/box`) will push it to production Redis last-write-wins.**
-- **Run test servers with the KV env vars stripped, or with `BOX_STORE=memory` and no KV vars, so `/api/box` cannot reach production.**
-- **NEVER write to, delete, or "clean up" the production Redis key without the user's explicit approval in that conversation.**
+- **Run test servers with the KV env vars stripped, or with `BOX_STORE=memory` and no KV vars, so `/api/box` cannot reach production. The guard lives in `src/lib/server-store.ts` and covers account records (`hatchery:user:*`) and per-user boxes (`hatchery:box:*:default`) alike.**
+- **NEVER write to, delete, or "clean up" the production Redis keys without the user's explicit approval in that conversation.**
 
 <!-- BEGIN:nextjs-agent-rules -->
 # This is NOT the Next.js you know
