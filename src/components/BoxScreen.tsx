@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { PALS, type Pal } from "@/lib/data";
-import { clearBox, exportBox, getBox, importBox, ownedCount, useBox, useSessionUser } from "@/lib/box";
+import { clearBox, exportBox, getBox, importBox, ownedCount, useBox } from "@/lib/box";
 import { GenderToggle, PalIcon, PalLink, PalName, SearchInput } from "./ui";
 
 const COLLAPSE_KEY = "hatchery.box.collapsed";
@@ -16,7 +16,6 @@ export function BoxScreen({ active }: { active: boolean }) {
     () => typeof window !== "undefined" && window.localStorage.getItem(COLLAPSE_KEY) === "1"
   );
   const fileRef = useRef<HTMLInputElement>(null);
-  const sessionUser = useSessionUser();
 
   // Which pals sit in the "In your box" section. Snapshotted on tab entry so
   // toggling a gender doesn't yank the row out from under the user's thumb;
@@ -96,16 +95,6 @@ export function BoxScreen({ active }: { active: boolean }) {
       return;
     }
     onImportText(text, "No pals found in that file. It should be a Hatchery box export.");
-  };
-
-  const onSignOut = async () => {
-    try {
-      const res = await fetch("/api/logout", { method: "POST" });
-      if (!res.ok) throw new Error();
-      window.location.assign("/login");
-    } catch {
-      flash("Couldn't sign out. Check your connection.");
-    }
   };
 
   const onImportClipboard = async () => {
@@ -237,17 +226,6 @@ export function BoxScreen({ active }: { active: boolean }) {
               className="pressable flex-1 h-11 rounded-(--radius-row) bg-danger text-white font-medium"
             >
               Clear {count} {count === 1 ? "pal" : "pals"}
-            </button>
-          </div>
-        )}
-        {sessionUser && (
-          <div className="flex items-center justify-between px-1">
-            <span className="text-sm text-ink-muted">Signed in as {sessionUser}</span>
-            <button
-              onClick={onSignOut}
-              className="pressable h-11 px-3 rounded-(--radius-row) text-sm font-medium text-ink-muted"
-            >
-              Sign out
             </button>
           </div>
         )}

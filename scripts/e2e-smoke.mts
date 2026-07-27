@@ -54,6 +54,11 @@ async function openBoxTab(page: Page) {
   await page.getByRole("navigation", { name: "Main" }).getByText("Box").click();
 }
 
+async function signOut(page: Page) {
+  await page.getByRole("button", { name: /^Account:/ }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+}
+
 async function waitPressed(toggle: Locator) {
   for (let i = 0; i < 40; i++) {
     if ((await toggle.getAttribute("aria-pressed")) === "true") return;
@@ -125,8 +130,8 @@ try {
   await waitPressed(await maleLamballToggle(page));
   console.log("ok: box pulled from server after local wipe");
 
-  // 6. Sign out; the app is gated again.
-  await page.getByRole("button", { name: "Sign out" }).click();
+  // 6. Sign out from the header account menu; the app is gated again.
+  await signOut(page);
   await page.waitForURL("**/login");
   await page.goto(BASE);
   await page.waitForURL("**/login");
@@ -142,8 +147,7 @@ try {
   console.log("ok: sign back in restores the box");
 
   // 8. A second account does not see the first account's pals.
-  await openBoxTab(page);
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await signOut(page);
   await page.waitForURL("**/login");
   await signUp(page, "friend", INVITE);
   await page.waitForURL(`${BASE}/`);

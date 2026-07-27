@@ -8,6 +8,8 @@
 //                          the client bundle
 //   src/data/dex.json    — compact stats/work/element table for the Pals directory tab; only
 //                          that screen's lazy-loaded chunk imports it
+//   src/data/passives.json — every standard passive skill (name + rank) for the Traits tab
+//                          picker; a few KB, ships in the main bundle
 //   public/pals/*.png    — icons copied from data/pal-icons with slugified names
 import fs from "node:fs";
 import path from "node:path";
@@ -197,6 +199,16 @@ const dex = {
   }),
 };
 fs.writeFileSync(path.join(root, "src/data/dex.json"), JSON.stringify(dex));
+
+// Standard (player-visible) passive skills for the Traits tab picker. Rank is
+// the in-game tier: positive = beneficial, negative = detrimental.
+const passives = db.PassiveSkills.filter((s) => s.IsStandardPassiveSkill)
+  .map((s) => ({ internal: s.InternalName, name: s.Name, rank: s.Rank }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+if (passives.length < 100) throw new Error(`suspiciously few passives: ${passives.length}`);
+if (new Set(passives.map((s) => s.name)).size !== passives.length)
+  throw new Error("duplicate passive names");
+fs.writeFileSync(path.join(root, "src/data/passives.json"), JSON.stringify({ passives }));
 
 console.log(
   `${N} pals, ${filled} pairs, ${exceptions.length} gendered exceptions, matrix ${Math.round(tri.byteLength / 1024)}KB raw, dossier ${Math.round(fs.statSync(path.join(root, "src/data/paldex.json")).size / 1024)}KB`
