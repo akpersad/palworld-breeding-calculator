@@ -6,6 +6,7 @@ import { PALS, type Pal } from "@/lib/data";
 import { BreedScreen } from "./BreedScreen";
 import { FindScreen } from "./FindScreen";
 import { PlanScreen } from "./PlanScreen";
+import { TraitScreen } from "./TraitScreen";
 import { BoxScreen } from "./BoxScreen";
 import { AccountMenu } from "./AccountMenu";
 
@@ -15,7 +16,7 @@ const PalsScreen = dynamic(() => import("./PalsScreen").then((m) => m.PalsScreen
   loading: () => <p className="p-6 text-center text-ink-muted">Loading…</p>,
 });
 
-type Tab = "breed" | "find" | "plan" | "box" | "pals";
+type Tab = "breed" | "find" | "plan" | "traits" | "box" | "pals";
 
 const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   {
@@ -50,6 +51,17 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
     ),
   },
   {
+    id: "traits",
+    label: "Traits",
+    icon: (
+      // sparkles
+      <>
+        <path d="M11 4.5l1.5 3.8 3.8 1.5-3.8 1.5L11 15.1l-1.5-3.8-3.8-1.5 3.8-1.5L11 4.5Z" />
+        <path d="M17.75 14.5l.85 2.15 2.15.85-2.15.85-.85 2.15-.85-2.15-2.15-.85 2.15-.85.85-2.15Z" />
+      </>
+    ),
+  },
+  {
     id: "box",
     label: "Box",
     icon: (
@@ -80,6 +92,7 @@ const TITLES: Record<Tab, string> = {
   breed: "Breed",
   find: "Find",
   plan: "Plan",
+  traits: "Traits",
   box: "Box",
   pals: "Pals",
 };
@@ -136,6 +149,9 @@ export function AppShell() {
         <div hidden={tab !== "plan"}>
           <PlanScreen goToBox={() => setTab("box")} initialTarget={planTarget} />
         </div>
+        <div hidden={tab !== "traits"}>
+          <TraitScreen />
+        </div>
         <div hidden={tab !== "box"}>
           <BoxScreen active={tab === "box"} />
         </div>
@@ -151,7 +167,7 @@ export function AppShell() {
         className="fixed bottom-0 inset-x-0 border-t border-line bg-surface-2/95 backdrop-blur-md"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
-        <div className="max-w-md mx-auto grid grid-cols-5">
+        <div className="max-w-md mx-auto grid grid-cols-6">
           {TABS.map((t) => {
             const active = tab === t.id;
             return (
