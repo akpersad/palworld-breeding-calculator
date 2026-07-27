@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { track } from "@/lib/analytics";
 import { PALS, parentsOf, type Pal } from "@/lib/data";
 import { ownedCount, toOwnedMap, useBox } from "@/lib/box";
 import { planDepth, planFor, type PlanMode } from "@/lib/planner";
@@ -66,6 +67,10 @@ export function PlanScreen({
     () => (target ? reconcilePlan(target.idx, planFor(target.idx, owned, mode), owned, mode) : null),
     [target, owned, mode]
   );
+
+  useEffect(() => {
+    if (target) track("plan_viewed", { target: target.name, mode });
+  }, [target, mode]);
 
   const pickMode = (m: PlanMode) => {
     setMode(m);

@@ -2,6 +2,8 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
+import { identify, track } from "@/lib/analytics";
+import { useSessionUser } from "@/lib/box";
 import { PALS, type Pal } from "@/lib/data";
 import { BreedScreen } from "./BreedScreen";
 import { FindScreen } from "./FindScreen";
@@ -109,8 +111,15 @@ export function AppShell() {
     session.tab = t;
     setTabState(t);
     if (t === "pals") setPalsSeen(true);
+    track("tab_viewed", { tab: t });
   };
   const [planTarget, setPlanTarget] = useState<Pal | null>(null);
+
+  // Attribute events to the signed-in account (usage reads by name).
+  const sessionUser = useSessionUser();
+  useEffect(() => {
+    if (sessionUser) identify(sessionUser);
+  }, [sessionUser]);
 
   // A pal page's "Plan a breeding path" link lands here as /?plan=slug.
   // One-shot URL -> state sync, applied after mount (not during render)

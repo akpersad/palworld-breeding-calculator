@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { track } from "@/lib/analytics";
 import { PALS, type Gender, type Pal } from "@/lib/data";
 import { toOwnedMap, useBox } from "@/lib/box";
 import { M, F, type PlanStep } from "@/lib/planner";
@@ -51,6 +52,17 @@ export function TraitScreen() {
     if (!target || mapped.every((h) => h.traits.length === 0)) return null;
     return planTraits(mapped, target.idx, owned);
   }, [target, mapped, owned]);
+
+  useEffect(() => {
+    if (!result || !target) return;
+    track("trait_plan_viewed", {
+      kind: result.kind,
+      goal: target.name,
+      carriers: holders.length,
+      traits: distinct,
+      steps: result.kind === "plan" ? result.steps.length : 0,
+    });
+  }, [result, target, holders.length, distinct]);
 
   const updateHolder = (i: number, patch: Partial<HolderRow>) =>
     setHolders((hs) => hs.map((h, j) => (j === i ? { ...h, ...patch } : h)));
