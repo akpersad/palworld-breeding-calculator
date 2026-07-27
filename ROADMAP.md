@@ -245,8 +245,10 @@ from anywhere imports directly.
 | 5 | 1.1 passive planning | The moat; nothing else out there does this against *your* box |
 | 6 | 3.1 sync status, 2.2 multi-box, 5.3 filters | Fast follows, mostly independent |
 
-Items deliberately not listed: monetization, analytics, social features.
+Items deliberately not listed: monetization, social features.
 Personal tool; the locked decisions still stand except where noted (sync
 softened "no backend" with approval, 2026-07-13; accounts/multi-user shipped
 with approval, 2026-07-26, to launch to the friend group — invite-only
-homegrown auth, per-user boxes, see README "Auth & accounts").
+homegrown auth, per-user boxes, see README "Auth & accounts"; "no analytics"
+lifted with approval, 2026-07-26 — PostHog, usage by friend, see README
+"Analytics").

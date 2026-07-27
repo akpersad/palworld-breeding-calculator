@@ -20,3 +20,7 @@ Before touching `src/lib/planner.ts` or `src/lib/plan-cache.ts`, read
 `PLANNER.md`: it maps the design, lists the invariants the fuzz harness
 enforces, and gives the verification workflow. Any planner change must pass
 `npx tsx scripts/verify-planner.mts` and `npx tsx scripts/verify-engine.mts`.
+
+The Traits tab has its own planner, `src/lib/trait-planner.ts` (design notes
+in its header; inheritance constants sourced from PalCalc). Any change to it
+must pass `npx tsx scripts/verify-trait-planner.mts`.
