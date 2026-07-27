@@ -4,14 +4,21 @@
  * 1. Plans execute: prep steps run from the box; every trait step's pairing
  *    really produces its child; bred parents appear as earlier children with
  *    the same trait load; missing partners are covered by prep.
- * 2. Trait bookkeeping: child trait counts are the sum of the parents',
- *    the final step lands on the target with every desired trait.
+ * 2. Trait bookkeeping: child trait bits are the union of the parents' (so
+ *    shared named passives fill one slot), the final step lands on the
+ *    target with every distinct desired trait, and pKeep matches the
+ *    inheritance table for the pool size.
  * 3. Odds sanity: pKeep in (0,1], eggs and totals finite and >= 1 egg per step.
  * 4. Determinism: same inputs, same plan.
  */
 import { childOf, childrenOf, N, PALS } from "../src/lib/data";
 import { M, F, type GenderMask } from "../src/lib/planner";
-import { planTraits, type TraitHolder, type TraitPlan } from "../src/lib/trait-planner";
+import {
+  distinctTraitKeys,
+  planTraits,
+  type TraitHolder,
+  type TraitPlan,
+} from "../src/lib/trait-planner";
 
 let failures = 0;
 function check(label: string, cond: boolean, detail?: string) {
@@ -29,6 +36,16 @@ const idx = (name: string) => {
   return p.idx;
 };
 
+const INHERIT_ALL = [0, 1, 0.6, 0.3, 0.1];
+const popcount = (m: number) => {
+  let c = 0;
+  while (m) {
+    c += m & 1;
+    m >>= 1;
+  }
+  return c;
+};
+
 function validatePlan(
   label: string,
   result: TraitPlan,
@@ -41,7 +58,7 @@ function validatePlan(
     console.error(`FAIL ${label} :: expected plan, got ${result.kind}`);
     return false;
   }
-  const totalTraits = holders.reduce((s, h) => s + h.traits, 0);
+  const T = distinctTraitKeys(holders).length;
   const avail = new Uint8Array(N);
   for (const [i, m] of owned) avail[i] = m;
   for (const h of holders) avail[h.species] |= h.gender === "MALE" ? M : F;
@@ -62,8 +79,7 @@ function validatePlan(
   }
 
   // trait steps: structural + trait accounting
-  const bred: { species: number; traits: number }[] = [];
-  const holdersLeft = holders.map((h) => ({ ...h, used: false }));
+  const bred: { species: number; bits: number }[] = [];
   const err = (msg: string) => {
     failures++;
     console.error(`FAIL ${label} :: ${msg}`);
@@ -71,17 +87,22 @@ function validatePlan(
   };
   for (const [i, st] of result.steps.entries()) {
     for (const side of [st.a, st.b]) {
+      if (side.traits !== popcount(side.traitBits))
+        return err(`step ${i + 1}: parent traits ${side.traits} != bits ${side.traitBits}`);
       if (side.kind === "holder") {
-        const h = holdersLeft.find(
-          (x) => x.species === side.species && x.gender === side.gender && x.traits === side.traits
+        const h = holders.find(
+          (x) =>
+            x.species === side.species &&
+            x.gender === side.gender &&
+            distinctTraitKeys([x]).length === side.traits
         );
         if (!h) return err(`step ${i + 1}: holder parent ${PALS[side.species].name} unknown`);
       } else if (side.kind === "bred") {
-        const j = bred.findIndex((b) => b.species === side.species && b.traits === side.traits);
+        const j = bred.findIndex((b) => b.species === side.species && b.bits === side.traitBits);
         if (j === -1)
           return err(`step ${i + 1}: bred parent ${PALS[side.species].name} not bred earlier`);
       } else {
-        if (side.traits !== 0) return err(`step ${i + 1}: partner with traits`);
+        if (side.traitBits !== 0) return err(`step ${i + 1}: partner with traits`);
         const coveredByPrep = result.prep.some((p) => p.child === side.species);
         if (!side.owned && !coveredByPrep)
           return err(`step ${i + 1}: partner ${PALS[side.species].name} neither owned nor in prep`);
@@ -91,18 +112,27 @@ function validatePlan(
     }
     if (!childrenOf(st.a.species, st.b.species).some((r) => r.child === st.child))
       return err(`step ${i + 1}: pairing cannot produce ${PALS[st.child].name}`);
-    if (st.childTraits !== st.a.traits + st.b.traits)
-      return err(`step ${i + 1}: trait count ${st.childTraits} != ${st.a.traits} + ${st.b.traits}`);
+    if (st.childTraitBits !== (st.a.traitBits | st.b.traitBits))
+      return err(
+        `step ${i + 1}: trait bits ${st.childTraitBits} != ${st.a.traitBits} | ${st.b.traitBits}`
+      );
+    if (st.childTraits !== popcount(st.childTraitBits))
+      return err(`step ${i + 1}: trait count ${st.childTraits} != bits ${st.childTraitBits}`);
+    const want = st.final
+      ? INHERIT_ALL[st.childTraits]
+      : 0.4 * INHERIT_ALL[st.childTraits];
+    if (Math.abs(st.pKeep - want) > 1e-9)
+      return err(`step ${i + 1}: pKeep ${st.pKeep}, expected ${want}`);
     if (!(st.pKeep > 0 && st.pKeep <= 1)) return err(`step ${i + 1}: pKeep ${st.pKeep}`);
     if (!(st.eggs >= 1 && Number.isFinite(st.eggs))) return err(`step ${i + 1}: eggs ${st.eggs}`);
     if (st.final !== (i === result.steps.length - 1)) return err(`step ${i + 1}: final flag`);
-    bred.push({ species: st.child, traits: st.childTraits });
+    bred.push({ species: st.child, bits: st.childTraitBits });
   }
   const last = result.steps[result.steps.length - 1];
   if (!last) return err("no steps");
   if (last.child !== target) return err(`ends at ${PALS[last.child].name}, not the target`);
-  if (last.childTraits !== totalTraits)
-    return err(`target carries ${last.childTraits}/${totalTraits} traits`);
+  if (last.childTraits !== T) return err(`target carries ${last.childTraits}/${T} traits`);
+  if (result.traitKeys.length !== T) return err(`traitKeys ${result.traitKeys.length} != ${T}`);
   if (!(Number.isFinite(result.totalEggs) && result.totalEggs >= result.steps.length))
     return err(`totalEggs ${result.totalEggs} < ${result.steps.length} steps`);
   console.log(
@@ -122,7 +152,11 @@ const anubis = idx("Anubis");
 
 {
   // holder is already the target
-  const r = planTraits([{ species: lamball, gender: "MALE", traits: 2 }], lamball, new Map());
+  const r = planTraits(
+    [{ species: lamball, gender: "MALE", traits: ["Swift", null] }],
+    lamball,
+    new Map()
+  );
   check("holder == target -> done", r.kind === "done");
   if (r.kind === "done") {
     check("done: knows only the male is on hand", r.pair.have === M);
@@ -133,8 +167,8 @@ const anubis = idx("Anubis");
   // one merge step: two holders of opposite gender, target their direct child
   const child = childOf(lamball, "MALE", chikipi, "FEMALE")!;
   const holders: TraitHolder[] = [
-    { species: lamball, gender: "MALE", traits: 1 },
-    { species: chikipi, gender: "FEMALE", traits: 1 },
+    { species: lamball, gender: "MALE", traits: [null] },
+    { species: chikipi, gender: "FEMALE", traits: [null] },
   ];
   const r = planTraits(holders, child, new Map());
   if (validatePlan("direct merge", r, holders, child, new Map()) && r.kind === "plan") {
@@ -144,10 +178,46 @@ const anubis = idx("Anubis");
 }
 
 {
+  // the same named passive on both parents fills ONE slot: guaranteed pass
+  const child = childOf(lamball, "MALE", chikipi, "FEMALE")!;
+  const holders: TraitHolder[] = [
+    { species: lamball, gender: "MALE", traits: ["Swift"] },
+    { species: chikipi, gender: "FEMALE", traits: ["Swift"] },
+  ];
+  const r = planTraits(holders, child, new Map());
+  if (validatePlan("shared named trait dedupes", r, holders, child, new Map()) && r.kind === "plan") {
+    check("shared trait: one distinct trait", r.traitKeys.length === 1);
+    check("shared trait: final odds are 100%", Math.abs(r.steps[0].pKeep - 1) < 1e-9);
+  }
+}
+
+{
+  // partial overlap: Swift + Runner + one unnamed = 3 distinct, not 4
+  const child = childOf(lamball, "MALE", chikipi, "FEMALE")!;
+  const holders: TraitHolder[] = [
+    { species: lamball, gender: "MALE", traits: ["Swift", "Runner"] },
+    { species: chikipi, gender: "FEMALE", traits: ["Swift", null] },
+  ];
+  const r = planTraits(holders, child, new Map());
+  if (validatePlan("partial name overlap", r, holders, child, new Map()) && r.kind === "plan") {
+    check("overlap: three distinct traits", r.traitKeys.length === 3);
+    check("overlap: final odds are 30%", Math.abs(r.steps[0].pKeep - 0.3) < 1e-9);
+  }
+}
+
+{
+  // duplicate name on one pal collapses
+  const keys = distinctTraitKeys([
+    { species: lamball, gender: "MALE", traits: ["Swift", "Swift", null, null] },
+  ]);
+  check("same name twice on one pal is one trait", keys.length === 3);
+}
+
+{
   // same-gender holders, empty box: no female anywhere, nothing can breed
   const holders: TraitHolder[] = [
-    { species: lamball, gender: "MALE", traits: 1 },
-    { species: chikipi, gender: "MALE", traits: 1 },
+    { species: lamball, gender: "MALE", traits: [null] },
+    { species: chikipi, gender: "MALE", traits: [null] },
   ];
   const child = childOf(lamball, "MALE", chikipi, "FEMALE")!;
   const r = planTraits(holders, child, new Map());
@@ -160,21 +230,32 @@ const anubis = idx("Anubis");
 }
 
 {
-  // trait budget
+  // trait budget: 5 distinct traits can't fit one pal
   const r = planTraits(
     [
-      { species: lamball, gender: "MALE", traits: 3 },
-      { species: chikipi, gender: "FEMALE", traits: 2 },
+      { species: lamball, gender: "MALE", traits: ["Swift", "Runner", "Lucky"] },
+      { species: chikipi, gender: "FEMALE", traits: [null, null] },
     ],
     anubis,
     new Map()
   );
-  check("5 traits -> too-many-traits", r.kind === "too-many-traits");
+  check("5 distinct traits -> too-many-traits", r.kind === "too-many-traits" && r.total === 5);
+
+  // ...but name overlap can bring the same slots back under the cap
+  const r2 = planTraits(
+    [
+      { species: lamball, gender: "MALE", traits: ["Swift", "Runner", "Lucky"] },
+      { species: chikipi, gender: "FEMALE", traits: ["Swift", "Runner"] },
+    ],
+    childOf(lamball, "MALE", chikipi, "FEMALE")!,
+    new Map()
+  );
+  check("overlapping names fit the cap", r2.kind === "plan");
 }
 
 {
   // self-only target that no holder is: traits can never funnel in
-  const holders: TraitHolder[] = [{ species: lamball, gender: "MALE", traits: 1 }];
+  const holders: TraitHolder[] = [{ species: lamball, gender: "MALE", traits: [null] }];
   const owned = new Map<number, GenderMask>(
     [lamball, chikipi, cattiva, anubis].map((i) => [i, (M | F) as GenderMask])
   );
@@ -184,8 +265,8 @@ const anubis = idx("Anubis");
   // even a jetragon holder can't absorb another pal's traits
   const r2 = planTraits(
     [
-      { species: jetragon, gender: "MALE", traits: 1 },
-      { species: lamball, gender: "FEMALE", traits: 1 },
+      { species: jetragon, gender: "MALE", traits: [null] },
+      { species: lamball, gender: "FEMALE", traits: [null] },
     ],
     jetragon,
     owned
@@ -195,7 +276,7 @@ const anubis = idx("Anubis");
 
 {
   // longer route: single holder far from target, rich box
-  const holders: TraitHolder[] = [{ species: chikipi, gender: "FEMALE", traits: 2 }];
+  const holders: TraitHolder[] = [{ species: chikipi, gender: "FEMALE", traits: [null, null] }];
   const owned = new Map<number, GenderMask>();
   for (let i = 0; i < N; i += 7) owned.set(i, (M | F) as GenderMask);
   const r = planTraits(holders, anubis, owned);
@@ -216,6 +297,7 @@ function mulberry32(seed: number) {
   };
 }
 
+const NAME_POOL = ["Swift", "Runner", "Lucky", "Brave", "Artisan"];
 let fuzzFail = 0;
 const ROUNDS = 40;
 for (let round = 0; round < ROUNDS; round++) {
@@ -228,16 +310,34 @@ for (let round = 0; round < ROUNDS; round++) {
   }
   const nHolders = 1 + Math.floor(rnd() * 3);
   const holders: TraitHolder[] = [];
-  let budget = 4;
-  for (let i = 0; i < nHolders && budget > 0; i++) {
-    const t = 1 + Math.floor(rnd() * Math.min(2, budget));
-    budget -= t;
-    holders.push({
-      species: Math.floor(rnd() * N),
-      gender: rnd() < 0.5 ? "MALE" : "FEMALE",
-      traits: t,
-    });
+  const usedNames = new Set<string>();
+  let budget = 4; // distinct-trait budget; reusing a name is free
+  for (let i = 0; i < nHolders; i++) {
+    const slots = 1 + Math.floor(rnd() * 2);
+    const traits: (string | null)[] = [];
+    for (let j = 0; j < slots; j++) {
+      if (rnd() < 0.4 && usedNames.size > 0 && rnd() < 0.5) {
+        traits.push([...usedNames][Math.floor(rnd() * usedNames.size)]);
+      } else if (budget > 0) {
+        if (rnd() < 0.5) {
+          traits.push(null);
+          budget--;
+        } else {
+          const name = NAME_POOL[Math.floor(rnd() * NAME_POOL.length)];
+          if (!usedNames.has(name)) budget--;
+          usedNames.add(name);
+          traits.push(name);
+        }
+      }
+    }
+    if (traits.length > 0)
+      holders.push({
+        species: Math.floor(rnd() * N),
+        gender: rnd() < 0.5 ? "MALE" : "FEMALE",
+        traits,
+      });
   }
+  if (holders.length === 0) continue;
   const target = Math.floor(rnd() * N);
   const r = planTraits(holders, target, owned);
   const r2 = planTraits(holders, target, owned);

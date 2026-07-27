@@ -27,18 +27,22 @@ random pool) were datamined pre-1.0; **verify 1.0 didn't change the rates**
 before implementing. Even a v1 that just tracks passives on box pals and shows
 "parents share 3/4 wanted passives" beats every site that ignores your box.
 
-**Shipped v1 (Traits tab, 2026-07-26):** abstract trait carriers instead of
-tracked passives — mark up to 4 pals (species, gender, trait count 1-4) plus a
-goal species, and `src/lib/trait-planner.ts` plans the lineage that funnels
-every marked trait into the goal: carry moves (carrier × plain partner) and
-merge moves (carrier × carrier) over a (species × holder-subset) state space,
-priced in expected eggs using PalCalc's reverse-engineered inheritance rates
-(inherit-all-of-pool: 100/60/30/10% for 1-4; ×40% no-random-extra for
-intermediate keepers). Missing partners get prep chains from the main planner;
-partner chains price marginally so shared intermediates count once. Verified
-by `scripts/verify-trait-planner.mts`. Still open from the full version:
-named passives on box pals (needs 2.1), cheapest-source lookup, and
-odds that account for junk passives already on the parents.
+**Shipped v1 (Traits tab, 2026-07-26):** per-plan trait carriers instead of
+tracked passives — mark pals (species, gender, up to 4 trait slots each, each
+slot a named passive from the full game list in `src/data/passives.json` or
+left unnamed) plus a goal species, and `src/lib/trait-planner.ts` plans the
+lineage that funnels every distinct trait into the goal. The same named
+passive on two carriers is one goal slot (and two parents sharing their whole
+trait set make the pass-down a guarantee); unnamed slots are each their own.
+Search: carry moves (carrier × plain partner) and merge moves (carrier ×
+carrier) over a (species × trait-subset) state space, priced in expected eggs
+using PalCalc's reverse-engineered inheritance rates (inherit-all-of-pool:
+100/60/30/10% for 1-4; ×40% no-random-extra for intermediate keepers).
+Missing partners get prep chains from the main planner; partner chains price
+marginally so shared intermediates count once. Verified by
+`scripts/verify-trait-planner.mts`. Still open from the full version:
+passives tracked on box pals (needs 2.1), cheapest-source lookup, and odds
+that account for junk passives already on the parents.
 
 ### 1.2 Cost-aware planning (fix the known quirk)
 **Value: high / Effort: medium**

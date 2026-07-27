@@ -1,16 +1,25 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PALS, type Gender, type Pal } from "@/lib/data";
 import { toOwnedMap, useBox } from "@/lib/box";
 import { M, F, type PlanStep } from "@/lib/planner";
-import { planTraits, type TraitParent, type TraitStep } from "@/lib/trait-planner";
-import { EmptyState, GenderMark, PalIcon, PalLink, PalName, PickerButton, PalPicker } from "./ui";
+import { distinctTraitKeys, planTraits, type TraitParent, type TraitStep } from "@/lib/trait-planner";
+import passivesRaw from "@/data/passives.json";
+import { EmptyState, GenderMark, PalIcon, PalLink, PalName, PickerButton, PalPicker, SearchInput } from "./ui";
+
+interface Passive {
+  internal: string;
+  name: string;
+  rank: number;
+}
+const PASSIVES = (passivesRaw as { passives: Passive[] }).passives;
 
 interface HolderRow {
   pal: Pal;
   gender: Gender;
-  traits: number;
+  /** passive names, or null for an unnamed trait slot; up to 4 */
+  traits: (string | null)[];
 }
 
 // Keeps picks across client-side trips to pal pages (the screen unmounts
@@ -23,6 +32,7 @@ export function TraitScreen() {
   const [target, setTarget] = useState<Pal | null>(() => session.target);
   const [holders, setHolders] = useState<HolderRow[]>(() => session.holders);
   const [picking, setPicking] = useState<"target" | "holder" | null>(null);
+  const [traitPickFor, setTraitPickFor] = useState<number | null>(null);
   useEffect(() => {
     session.target = target;
     session.holders = holders;
@@ -31,16 +41,16 @@ export function TraitScreen() {
   const box = useBox();
   const owned = useMemo(() => toOwnedMap(box), [box]);
 
-  const total = holders.reduce((sum, h) => sum + h.traits, 0);
+  const mapped = useMemo(
+    () => holders.map((h) => ({ species: h.pal.idx, gender: h.gender, traits: h.traits })),
+    [holders]
+  );
+  const distinct = useMemo(() => distinctTraitKeys(mapped).length, [mapped]);
 
   const result = useMemo(() => {
-    if (!target || holders.length === 0) return null;
-    return planTraits(
-      holders.map((h) => ({ species: h.pal.idx, gender: h.gender, traits: h.traits })),
-      target.idx,
-      owned
-    );
-  }, [target, holders, owned]);
+    if (!target || mapped.every((h) => h.traits.length === 0)) return null;
+    return planTraits(mapped, target.idx, owned);
+  }, [target, mapped, owned]);
 
   const updateHolder = (i: number, patch: Partial<HolderRow>) =>
     setHolders((hs) => hs.map((h, j) => (j === i ? { ...h, ...patch } : h)));
@@ -51,18 +61,20 @@ export function TraitScreen() {
       <div className="flex flex-col gap-1.5">
         <h2 className="px-1 text-sm font-semibold text-ink-muted">
           Trait carriers
-          {holders.length > 0 && <span className="tnum font-normal"> · {total} of 4 traits</span>}
+          {holders.length > 0 && (
+            <span className="tnum font-normal"> · {distinct} of 4 goal slots</span>
+          )}
         </h2>
         {holders.map((h, i) => (
           <HolderCard
             key={`${h.pal.internal}-${i}`}
             row={h}
-            canAddTrait={total < 4}
             onChange={(patch) => updateHolder(i, patch)}
             onRemove={() => removeHolder(i)}
+            onAddTrait={() => setTraitPickFor(i)}
           />
         ))}
-        {holders.length < 4 && total < 4 && (
+        {holders.length < 6 && (
           <button
             onClick={() => setPicking("holder")}
             className="pressable w-full flex items-center gap-3 p-3 min-h-[56px] rounded-(--radius-row) border border-dashed border-line text-left text-ink-muted"
@@ -86,16 +98,18 @@ export function TraitScreen() {
 
       {!result && (
         <EmptyState title="Move traits, not just species">
-          Mark the pals whose passive skills you want to keep, pick the pal they should end up in,
-          and Hatchery charts the lineage with the odds at every pairing.
+          Mark the pals whose passive skills you want to keep, name the skills if you like, pick
+          the pal they should end up in, and Hatchery charts the lineage with the odds at every
+          pairing.
         </EmptyState>
       )}
 
       {result?.kind === "too-many-traits" && (
         <Card>
           <p>
-            That is <span className="font-medium">{result.total} traits</span>, but a pal can only
-            hold 4 passive skills. Trim the trait counts or drop a carrier.
+            That is <span className="font-medium">{result.total} distinct traits</span>, but a pal
+            can only hold 4 passive skills. Trim a slot, or name traits that are actually the same
+            skill so they share one.
           </p>
         </Card>
       )}
@@ -142,7 +156,13 @@ export function TraitScreen() {
           </h2>
           <ol className="flex flex-col gap-2">
             {result.steps.map((st, i) => (
-              <TraitStepCard key={i} step={st} index={i} targetIdx={target.idx} />
+              <TraitStepCard
+                key={i}
+                step={st}
+                index={i}
+                targetIdx={target.idx}
+                traitKeys={result.traitKeys}
+              />
             ))}
           </ol>
           <div className="px-1 text-xs text-ink-muted flex flex-col gap-1">
@@ -164,8 +184,19 @@ export function TraitScreen() {
         onClose={() => setPicking(null)}
         onPick={(pal) => {
           if (picking === "holder")
-            setHolders((hs) => [...hs, { pal, gender: "MALE", traits: 1 }]);
+            setHolders((hs) => [...hs, { pal, gender: "MALE", traits: [null] }]);
           else setTarget(pal);
+        }}
+      />
+      <PassivePicker
+        open={traitPickFor !== null}
+        taken={traitPickFor !== null ? (holders[traitPickFor]?.traits ?? []) : []}
+        onClose={() => setTraitPickFor(null)}
+        onPick={(name) => {
+          if (traitPickFor === null) return;
+          setHolders((hs) =>
+            hs.map((h, j) => (j === traitPickFor ? { ...h, traits: [...h.traits, name] } : h))
+          );
         }}
       />
     </div>
@@ -180,101 +211,258 @@ function Card({ children }: { children: React.ReactNode }) {
   );
 }
 
-function HolderCard({
-  row,
-  canAddTrait,
-  onChange,
-  onRemove,
-}: {
-  row: HolderRow;
-  canAddTrait: boolean;
-  onChange: (patch: Partial<HolderRow>) => void;
-  onRemove: () => void;
-}) {
+function RankBadge({ rank }: { rank: number }) {
   return (
-    <div className="flex items-center gap-2 p-2 pl-3 rounded-(--radius-row) bg-surface border border-line">
-      <PalLink pal={row.pal} className="flex items-center gap-2 min-w-0 flex-1">
-        <PalIcon pal={row.pal} size={36} />
-        <PalName pal={row.pal} />
-      </PalLink>
-      <div
-        className="flex rounded-full border border-line overflow-hidden shrink-0"
-        role="radiogroup"
-        aria-label={`${row.pal.name} gender`}
-      >
-        {(["MALE", "FEMALE"] as const).map((g) => {
-          const on = row.gender === g;
-          const male = g === "MALE";
-          return (
-            <button
-              key={g}
-              role="radio"
-              aria-checked={on}
-              aria-label={male ? "male" : "female"}
-              onClick={() => onChange({ gender: g })}
-              className={`pressable w-9 h-9 text-[15px] font-semibold ${
-                on
-                  ? male
-                    ? "bg-male-soft text-male"
-                    : "bg-female-soft text-female"
-                  : "bg-transparent text-ink-muted"
-              }`}
-            >
-              {male ? "♂" : "♀"}
-            </button>
-          );
-        })}
-      </div>
-      <div className="flex items-center gap-1 shrink-0">
-        <button
-          onClick={() => onChange({ traits: row.traits - 1 })}
-          disabled={row.traits <= 1}
-          aria-label={`Fewer traits on ${row.pal.name}`}
-          className="pressable w-8 h-9 rounded-full text-ink-muted disabled:opacity-30"
-        >
-          −
-        </button>
-        <span className="tnum text-sm font-semibold w-4 text-center" aria-live="polite">
-          {row.traits}
-        </span>
-        <button
-          onClick={() => onChange({ traits: row.traits + 1 })}
-          disabled={row.traits >= 4 || !canAddTrait}
-          aria-label={`More traits on ${row.pal.name}`}
-          className="pressable w-8 h-9 rounded-full text-ink-muted disabled:opacity-30"
-        >
-          +
-        </button>
-      </div>
-      <button
-        onClick={onRemove}
-        aria-label={`Remove ${row.pal.name}`}
-        className="pressable w-9 h-9 shrink-0 flex items-center justify-center rounded-full text-ink-muted"
-      >
-        <svg
-          viewBox="0 0 24 24"
-          className="w-4 h-4"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-        >
-          <path d="M6 6l12 12M18 6L6 18" />
-        </svg>
-      </button>
-    </div>
-  );
-}
-
-function TraitChip({ traits }: { traits: number }) {
-  return (
-    <span className="tnum shrink-0 text-[11px] font-semibold text-accent bg-accent-soft rounded-full px-2 py-0.5">
-      {traits} {traits === 1 ? "trait" : "traits"}
+    <span
+      className={`tnum shrink-0 text-xs font-semibold ${rank > 0 ? "text-accent" : "text-ink-muted"}`}
+    >
+      {rank > 0 ? `+${rank}` : rank}
     </span>
   );
 }
 
-function ParentCell({ parent }: { parent: TraitParent }) {
+function HolderCard({
+  row,
+  onChange,
+  onRemove,
+  onAddTrait,
+}: {
+  row: HolderRow;
+  onChange: (patch: Partial<HolderRow>) => void;
+  onRemove: () => void;
+  onAddTrait: () => void;
+}) {
+  const removeTrait = (i: number) =>
+    onChange({ traits: row.traits.filter((_, j) => j !== i) });
+  return (
+    <div className="flex flex-col gap-2 p-2 pl-3 rounded-(--radius-row) bg-surface border border-line">
+      <div className="flex items-center gap-2">
+        <PalLink pal={row.pal} className="flex items-center gap-2 min-w-0 flex-1">
+          <PalIcon pal={row.pal} size={36} />
+          <PalName pal={row.pal} />
+        </PalLink>
+        <div
+          className="flex rounded-full border border-line overflow-hidden shrink-0"
+          role="radiogroup"
+          aria-label={`${row.pal.name} gender`}
+        >
+          {(["MALE", "FEMALE"] as const).map((g) => {
+            const on = row.gender === g;
+            const male = g === "MALE";
+            return (
+              <button
+                key={g}
+                role="radio"
+                aria-checked={on}
+                aria-label={male ? "male" : "female"}
+                onClick={() => onChange({ gender: g })}
+                className={`pressable w-9 h-9 text-[15px] font-semibold ${
+                  on
+                    ? male
+                      ? "bg-male-soft text-male"
+                      : "bg-female-soft text-female"
+                    : "bg-transparent text-ink-muted"
+                }`}
+              >
+                {male ? "♂" : "♀"}
+              </button>
+            );
+          })}
+        </div>
+        <button
+          onClick={onRemove}
+          aria-label={`Remove ${row.pal.name}`}
+          className="pressable w-9 h-9 shrink-0 flex items-center justify-center rounded-full text-ink-muted"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className="w-4 h-4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+          >
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {row.traits.map((t, i) => (
+          <button
+            key={`${t ?? "unnamed"}-${i}`}
+            onClick={() => removeTrait(i)}
+            aria-label={`Remove ${t ?? "unnamed trait"} from ${row.pal.name}`}
+            className="pressable flex items-center gap-1 text-xs font-semibold text-accent bg-accent-soft rounded-full pl-2.5 pr-1.5 py-1"
+          >
+            {t ?? "unnamed trait"}
+            <svg
+              viewBox="0 0 24 24"
+              className="w-3 h-3 opacity-60"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+            >
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        ))}
+        {row.traits.length < 4 && (
+          <button
+            onClick={onAddTrait}
+            className="pressable text-xs font-semibold text-ink-muted border border-dashed border-line rounded-full px-2.5 py-1"
+          >
+            + trait
+          </button>
+        )}
+        {row.traits.length === 0 && (
+          <span className="text-xs text-ink-muted">No traits marked, this pal is ignored.</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Bottom-sheet picker for a passive skill, with an unnamed-slot option. */
+function PassivePicker({
+  open,
+  taken,
+  onClose,
+  onPick,
+}: {
+  open: boolean;
+  /** traits already on the pal, to keep one skill from being added twice */
+  taken: (string | null)[];
+  onClose: () => void;
+  onPick: (name: string | null) => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      setQuery("");
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const pool = PASSIVES.filter((p) => !taken.includes(p.name));
+    if (!q) return pool;
+    const starts = pool.filter((p) => p.name.toLowerCase().startsWith(q));
+    const contains = pool.filter(
+      (p) => !p.name.toLowerCase().startsWith(q) && p.name.toLowerCase().includes(q)
+    );
+    return [...starts, ...contains];
+  }, [query, taken]);
+
+  return (
+    <dialog
+      ref={ref}
+      onClose={onClose}
+      onClick={(e) => {
+        if (e.target === ref.current) onClose(); // backdrop tap
+      }}
+      className="m-0 mt-auto mx-auto w-full max-w-md h-[85dvh] max-h-[85dvh] rounded-t-(--radius-sheet) bg-surface-2 text-ink shadow-(--shadow-float) backdrop:bg-transparent flex-col"
+      style={{ display: open ? "flex" : "none" }}
+    >
+      <div className="p-4 pb-2 border-b border-line">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-xl font-semibold">Passive skill</h2>
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            className="pressable w-11 h-11 -mr-2 flex items-center justify-center rounded-full text-ink-muted"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="w-5 h-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+            >
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </div>
+        <SearchInput autoFocus value={query} onChange={setQuery} fieldClassName="bg-bg" />
+      </div>
+      <ul className="flex-1 overflow-y-auto overscroll-contain p-2">
+        <li>
+          <button
+            onClick={() => {
+              onPick(null);
+              onClose();
+            }}
+            className="pressable w-full flex flex-col items-start px-3 py-2 min-h-[52px] rounded-(--radius-row) text-left hover:bg-bg"
+          >
+            <span className="font-medium">Unnamed trait</span>
+            <span className="text-xs text-ink-muted">
+              Reserve a slot without naming the skill.
+            </span>
+          </button>
+        </li>
+        {results.length === 0 && (
+          <li className="p-6 text-center text-ink-muted">
+            No passive matches &ldquo;{query}&rdquo;. Check the spelling.
+          </li>
+        )}
+        {results.map((p) => (
+          <li key={p.internal}>
+            <button
+              onClick={() => {
+                onPick(p.name);
+                onClose();
+              }}
+              className="pressable w-full flex items-center gap-2 px-3 py-2 min-h-[48px] rounded-(--radius-row) text-left hover:bg-bg"
+            >
+              <span className="truncate font-medium">{p.name}</span>
+              <span className="ml-auto">
+                <RankBadge rank={p.rank} />
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </dialog>
+  );
+}
+
+/** Chips for the traits behind `bits`: named skills by name, blanks summed. */
+function TraitChips({ bits, traitKeys }: { bits: number; traitKeys: (string | null)[] }) {
+  const names: string[] = [];
+  let blanks = 0;
+  traitKeys.forEach((k, i) => {
+    if (!(bits & (1 << i))) return;
+    if (k !== null) names.push(k);
+    else blanks++;
+  });
+  return (
+    <>
+      {names.map((n) => (
+        <span
+          key={n}
+          className="shrink-0 max-w-full truncate text-[11px] font-semibold text-accent bg-accent-soft rounded-full px-2 py-0.5"
+        >
+          {n}
+        </span>
+      ))}
+      {blanks > 0 && (
+        <span className="tnum shrink-0 text-[11px] font-semibold text-accent bg-accent-soft rounded-full px-2 py-0.5">
+          {blanks} {blanks === 1 ? "trait" : "traits"}
+        </span>
+      )}
+    </>
+  );
+}
+
+function ParentCell({ parent, traitKeys }: { parent: TraitParent; traitKeys: (string | null)[] }) {
   const pal = PALS[parent.species];
   const source =
     parent.kind === "holder"
@@ -285,17 +473,19 @@ function ParentCell({ parent }: { parent: TraitParent }) {
           ? "from your box"
           : "bred above";
   return (
-    <PalLink pal={pal} className="flex items-center gap-1.5 min-w-0 flex-1">
+    <PalLink pal={pal} className="flex items-start gap-1.5 min-w-0 flex-1">
       <PalIcon pal={pal} size={36} />
       <span className="min-w-0 flex flex-col gap-0.5">
         <span className="flex items-center gap-1 min-w-0">
           <span className="truncate font-medium text-sm">{pal.name}</span>
           {parent.gender && <GenderMark gender={parent.gender} />}
         </span>
-        <span className="flex items-center gap-1.5 min-w-0">
-          <span className="text-xs text-ink-muted truncate">{source}</span>
-          {parent.traits > 0 && <TraitChip traits={parent.traits} />}
-        </span>
+        <span className="text-xs text-ink-muted truncate">{source}</span>
+        {parent.traits > 0 && (
+          <span className="flex flex-wrap items-center gap-1">
+            <TraitChips bits={parent.traitBits} traitKeys={traitKeys} />
+          </span>
+        )}
       </span>
     </PalLink>
   );
@@ -305,20 +495,22 @@ function TraitStepCard({
   step,
   index,
   targetIdx,
+  traitKeys,
 }: {
   step: TraitStep;
   index: number;
   targetIdx: number;
+  traitKeys: (string | null)[];
 }) {
   const child = PALS[step.child];
   const pct = step.pKeep >= 0.1 ? Math.round(step.pKeep * 100) : (step.pKeep * 100).toFixed(0);
   return (
     <li className="rounded-(--radius-card) bg-surface border border-line p-3">
       <p className="tnum text-xs font-semibold text-ink-muted mb-2">pairing {index + 1}</p>
-      <div className="flex items-center gap-2 min-w-0">
-        <ParentCell parent={step.a} />
-        <span className="text-ink-muted shrink-0">×</span>
-        <ParentCell parent={step.b} />
+      <div className="flex items-start gap-2 min-w-0">
+        <ParentCell parent={step.a} traitKeys={traitKeys} />
+        <span className="text-ink-muted shrink-0 self-center">×</span>
+        <ParentCell parent={step.b} traitKeys={traitKeys} />
       </div>
       <div className="flex items-center gap-2 mt-2 pt-2 border-t border-line">
         <svg
@@ -336,8 +528,8 @@ function TraitStepCard({
           <PalIcon pal={child} size={36} />
           <span className="min-w-0 flex flex-col gap-0.5">
             <PalName pal={child} />
-            <span className="flex items-center gap-1.5">
-              <TraitChip traits={step.childTraits} />
+            <span className="flex flex-wrap items-center gap-1">
+              <TraitChips bits={step.childTraitBits} traitKeys={traitKeys} />
               <span className="tnum text-xs text-ink-muted">
                 {pct}% per egg · ~{fmtEggs(step.eggs)} {step.eggs < 1.05 ? "egg" : "eggs"}
               </span>

@@ -5,13 +5,15 @@ import { M, F, makePlanner, type GenderMask, type PlanStep } from "./planner";
  * Trait breeding planner: funnel the passive skills of a few specific pals
  * ("holders") into one target species.
  *
- * Traits are abstract here. The user marks which of their pals carry passives
- * they want and how many; the planner never needs the skill names. What it
- * models is the lineage: a child can only carry a desired passive if a parent
- * did, so every desired passive must ride an unbroken chain of parent-child
- * steps from its holder to the final target-species child.
+ * The user marks which of their pals carry passives they want, naming each
+ * one or leaving it unnamed. Names only matter for identity: the same named
+ * passive on two holders is one trait (one slot on the goal pal), while every
+ * unnamed slot is its own trait. What the planner models is the lineage: a
+ * child can only carry a desired passive if a parent did, so every desired
+ * passive must ride an unbroken chain of parent-child steps from a holder to
+ * the final target-species child.
  *
- * State space: (species, subset of holders whose traits the pal carries).
+ * State space: (species, subset of the distinct traits the pal carries).
  * Two move kinds:
  * - carry: breed a carrier with a plain partner (from the box, or breedable
  *   from it) to shift the carrier's species toward the target.
@@ -41,14 +43,21 @@ const NO_RANDOM_EXTRA = 0.4;
 export interface TraitHolder {
   species: number;
   gender: Gender;
-  /** how many desirable passives this pal carries (1-4) */
-  traits: number;
+  /**
+   * The desirable passives this pal carries (1-4 entries): the passive's name
+   * for a known skill, or null for an unnamed "trait I'm tracking myself".
+   * Equal names on different holders are the same trait (they merge to one
+   * slot on the goal); every null is its own distinct trait.
+   */
+  traits: (string | null)[];
 }
 
 export interface TraitParent {
   species: number;
   /** desired traits this parent carries into the pairing (0 = plain partner) */
   traits: number;
+  /** which traits, as bits into the plan's traitKeys */
+  traitBits: number;
   kind: "holder" | "bred" | "partner";
   /** fixed gender when one is forced (holders; gendered-exception pairs) */
   gender: Gender | null;
@@ -61,6 +70,8 @@ export interface TraitStep {
   b: TraitParent;
   child: number;
   childTraits: number;
+  /** which traits the kept child carries, as bits into traitKeys */
+  childTraitBits: number;
   /**
    * P(an egg is a keeper): all desired traits, and on intermediate steps no
    * random extras either (extras would dilute the next step's odds).
@@ -74,6 +85,8 @@ export interface TraitStep {
 export type TraitPlan =
   | {
       kind: "plan";
+      /** the distinct traits, index-aligned with the traitBits fields */
+      traitKeys: (string | null)[];
       /** plain breeding steps that produce partners the box lacks */
       prep: PlanStep[];
       steps: TraitStep[];
@@ -180,14 +193,34 @@ function pairUp(
 }
 
 export function planTraits(
-  holders: readonly TraitHolder[],
+  allHolders: readonly TraitHolder[],
   target: number,
   owned: ReadonlyMap<number, GenderMask>
 ): TraitPlan {
+  const holders = allHolders.filter((h) => h.traits.length > 0);
   const H = holders.length;
-  const totalTraits = holders.reduce((sum, h) => sum + h.traits, 0);
-  if (totalTraits > 4) return { kind: "too-many-traits", total: totalTraits };
+  // Distinct traits across holders: named passives dedupe (the same skill on
+  // two pals is one slot on the goal), unnamed ones are each their own.
+  const traitKeys = distinctTraitKeys(holders);
+  const T = traitKeys.length;
+  if (T > 4) return { kind: "too-many-traits", total: T };
   if (H === 0) return { kind: "unreachable", selfOnly: false };
+  const namedIndex = new Map<string, number>();
+  traitKeys.forEach((k, i) => {
+    if (k !== null) namedIndex.set(k, i);
+  });
+  let blankAt = 0;
+  const holderBits = holders.map((h) => {
+    let bits = 0;
+    for (const t of h.traits) {
+      if (t !== null) bits |= 1 << namedIndex.get(t)!;
+      else {
+        while (traitKeys[blankAt] !== null) blankAt++;
+        bits |= 1 << blankAt++;
+      }
+    }
+    return bits;
+  });
   const CHILD = getChildTable();
 
   // Availability the trait chain can lean on: the box plus the holders
@@ -262,8 +295,10 @@ export function planTraits(
   };
 
   // -------------------------------------------------------------------------
-  // Main search.
-  const FULL = (1 << H) - 1;
+  // Main search. Masks are over the distinct traits, so holders sharing a
+  // named passive land in overlapping layers and the shared trait fills one
+  // pool slot, not two.
+  const FULL = (1 << T) - 1;
   const popcount = (m: number) => {
     let c = 0;
     while (m) {
@@ -272,18 +307,20 @@ export function planTraits(
     }
     return c;
   };
-  const traitCount = (mask: number) => {
-    let d = 0;
-    for (let i = 0; i < H; i++) if (mask & (1 << i)) d += holders[i].traits;
-    return d;
-  };
+  const traitCount = popcount;
   const keepP = (mask: number) => NO_RANDOM_EXTRA * INHERIT_ALL[traitCount(mask)];
 
   const layers: Layer[] = Array.from({ length: FULL + 1 }, makeLayer);
   for (let i = 0; i < H; i++) {
     const h = holders[i];
-    const L = layers[1 << i];
-    if (L.holder[h.species] !== -1) continue; // duplicate holder entry
+    const L = layers[holderBits[i]];
+    if (L.holder[h.species] !== -1) {
+      // a second individual with the same traits and species: its gender is
+      // also on hand for free
+      if (h.gender === "MALE") L.atM[h.species] = 0;
+      else L.atF[h.species] = 0;
+      continue;
+    }
     L.pre[h.species] = 0;
     L.any[h.species] = 0;
     L.atM[h.species] = h.gender === "MALE" ? 0 : Infinity;
@@ -482,15 +519,24 @@ export function planTraits(
       ? {
           species,
           traits: traitCount(mask),
+          traitBits: mask,
           kind: "holder",
           gender: holders[h].gender,
           owned: true,
         }
-      : { species, traits: traitCount(mask), kind: "bred", gender: null, owned: false };
+      : {
+          species,
+          traits: traitCount(mask),
+          traitBits: mask,
+          kind: "bred",
+          gender: null,
+          owned: false,
+        };
   };
   const partnerInfo = (species: number): TraitParent => ({
     species,
     traits: 0,
+    traitBits: 0,
     kind: "partner",
     gender: null,
     owned: ownedMask[species] !== 0,
@@ -520,6 +566,7 @@ export function planTraits(
       b,
       child: species,
       childTraits: traitCount(mask),
+      childTraitBits: mask,
       pKeep,
       eggs: 1 / pKeep,
       final,
@@ -547,7 +594,7 @@ export function planTraits(
   // hatches, which get the relaxed odds (extra passives on the target are
   // fine, they dilute nothing downstream).
   const totalEggs = goalLayer.pre[target] + 1 / INHERIT_ALL[traitCount(FULL)];
-  return { kind: "plan", prep, steps, totalEggs };
+  return { kind: "plan", traitKeys, prep, steps, totalEggs };
 }
 
 function maskToMap(ownedMask: Uint8Array): Map<number, GenderMask> {
@@ -576,7 +623,21 @@ function orderSteps(steps: PlanStep[], ownedMask: Uint8Array): PlanStep[] {
   return pending.length ? steps : out;
 }
 
-/** Total desired traits across holders, for UI validation. */
-export function totalTraits(holders: readonly TraitHolder[]): number {
-  return holders.reduce((sum, h) => sum + h.traits, 0);
+/**
+ * The distinct traits across holders, in first-seen order: named passives
+ * dedupe by name, unnamed slots are each their own trait. The goal pal needs
+ * one passive slot per entry, so more than 4 is unplannable.
+ */
+export function distinctTraitKeys(holders: readonly TraitHolder[]): (string | null)[] {
+  const keys: (string | null)[] = [];
+  const seen = new Set<string>();
+  for (const h of holders)
+    for (const t of h.traits) {
+      if (t === null) keys.push(null);
+      else if (!seen.has(t)) {
+        seen.add(t);
+        keys.push(t);
+      }
+    }
+  return keys;
 }
