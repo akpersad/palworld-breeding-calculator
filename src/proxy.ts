@@ -27,6 +27,8 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // Gate pages only; static assets, icons, manifest, and the service worker
-  // stay public so PWA install and offline caching work.
-  matcher: ["/((?!_next/|pals/|icons/|favicon\\.ico|manifest\\.webmanifest|sw\\.js).*)"],
+  // stay public so PWA install and offline caching work. /ingest (the
+  // PostHog proxy rewrite) stays public too, or the login page's own
+  // analytics get 307'd to /login before the rewrite can run.
+  matcher: ["/((?!_next/|pals/|icons/|ingest/|favicon\\.ico|manifest\\.webmanifest|sw\\.js).*)"],
 };
