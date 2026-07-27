@@ -11,11 +11,15 @@ every suggestion is gender-aware, because a pair of males breeds nothing.
   genders (with exactly which gender you're missing) / own one / own neither.
 - **Plan** — shortest breeding chain from your box to a target. Bred intermediates count as
   either gender (re-hatch the egg); owned pals only count as the genders you have.
-- **Traits** — funnel passive skills from specific pals into a goal species. Mark carriers
-  (species, gender, up to 4 passives each, named from the game list or left unnamed; the same
-  named passive on two carriers fills one goal slot), pick the goal, get the lineage with
-  keeper odds and expected eggs per pairing. Design and invariants: `src/lib/trait-planner.ts`
-  header and `scripts/verify-trait-planner.mts`.
+- **Traits** — funnel passive skills from specific pals into a goal species. Enter each
+  carrier's full passive list (named from the game list or left unnamed; the same named
+  passive on two carriers fills one goal slot) and mark which passives should pass on; the
+  rest ride along, dilute the inheritance pool, and the odds price that honestly. Plain
+  partners can be annotated with the extras they actually carry. Every pairing has a
+  "Hatched it" checkpoint: log the child's real passives and gender and the rest of the plan
+  recalculates from it (including telling you when re-hatching beats carrying a stray passive
+  forward). Progress persists per device (`src/lib/trait-store.ts`). Design and invariants:
+  `src/lib/trait-planner.ts` header and `scripts/verify-trait-planner.mts`.
 - **Box** — mark owned pals per gender, search, export/import JSON, clear.
 - **Pals** — the full directory: search, element and work-suitability filters, stat sorting.
   Every pal icon in the app links to its `/pal/[slug]` dossier page.
@@ -51,7 +55,8 @@ pre-accounts `hatchery:box` record into an account's box (dry run by default; se
 
 PostHog, armed only when `NEXT_PUBLIC_POSTHOG_KEY` is set at build time (Vercel env var;
 unset = every hook is a no-op). Events are identified by account username. Besides
-autocapture, three explicit signals: `tab_viewed`, `plan_viewed`, `trait_plan_viewed`.
+autocapture, the explicit signals: `tab_viewed`, `plan_viewed`, `trait_plan_viewed`,
+`trait_hatch_logged`, `trait_partner_extras`, `trait_reset`.
 Traffic proxies through `/ingest` (rewrites in `next.config.ts`) so content blockers keep it;
 `/ingest` is exempt from the auth gate in `src/proxy.ts`, and must stay that way or the login
 page's own pageviews bounce to /login. Wrappers live in `src/lib/analytics.ts`, boot in
@@ -65,6 +70,7 @@ webdriver/headless browsers, so Playwright runs must mask `navigator.webdriver` 
 npm run dev      # local, no login gate, in-memory store
 npm run build    # production build
 npm run e2e      # auth + sync smoke: signup, toggle, sign out, second account
+npm run e2e:traits  # Traits tab drive: passive entry, junk odds, hatch logging, reset
 vercel           # or push to a git repo linked to Vercel
 ```
 

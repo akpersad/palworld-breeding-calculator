@@ -23,4 +23,7 @@ enforces, and gives the verification workflow. Any planner change must pass
 
 The Traits tab has its own planner, `src/lib/trait-planner.ts` (design notes
 in its header; inheritance constants sourced from PalCalc). Any change to it
-must pass `npx tsx scripts/verify-trait-planner.mts`.
+must pass `npx tsx scripts/verify-trait-planner.mts`. The tab's UI flow
+(passive entry, hatch checkpoints, persistence) has an end-to-end drive in
+`scripts/e2e-traits.mts` (`npm run e2e:traits`; forces `BOX_STORE=memory`
+like the smoke, so it is safe to run).

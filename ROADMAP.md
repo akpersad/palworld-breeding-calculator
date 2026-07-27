@@ -40,9 +40,26 @@ using PalCalc's reverse-engineered inheritance rates (inherit-all-of-pool:
 100/60/30/10% for 1-4; ×40% no-random-extra for intermediate keepers).
 Missing partners get prep chains from the main planner; partner chains price
 marginally so shared intermediates count once. Verified by
-`scripts/verify-trait-planner.mts`. Still open from the full version:
-passives tracked on box pals (needs 2.1), cheapest-source lookup, and odds
-that account for junk passives already on the parents.
+`scripts/verify-trait-planner.mts`.
+
+**Shipped v1.1 (full-passive odds + hatch checkpoints, 2026-07-27):** carriers
+now take the pal's complete passive list, each entry marked pass-on or
+riding-along. Unwanted passives dilute the inheritance pool and the planner
+prices it exactly (hypergeometric pick over the 40/30/20/10 inherit roll), so
+a junky holder taxes only the pairings it joins and the search can route
+around it. Holders became search *sources* instead of layer nodes (a clean
+bred copy of the same species+traits stays a distinct, reachable state), the
+final hop into the goal is priced with the lenient covering-roll odds and
+tracked separately, and plain partners can be annotated with the extras they
+actually carry (`partnerJunk`). Every pairing has a "Hatched it" checkpoint:
+log the child's real passives and gender, it joins the carriers as a hatched
+pal, and the rest of the plan replans from reality, including flagging when
+re-hatching beats breeding through a child that gained a stray passive.
+Session state persists per device in `src/lib/trait-store.ts` with a
+start-over reset; unnamed traits carry stable "#n" ids so logged hatches can
+reference them. E2E drive: `scripts/e2e-traits.mts` (`npm run e2e:traits`).
+Still open from the full version: passives tracked on box pals (needs 2.1)
+and cheapest-source lookup.
 
 ### 1.2 Cost-aware planning (fix the known quirk)
 **Value: high / Effort: medium**
