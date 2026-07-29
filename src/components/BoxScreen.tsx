@@ -2,7 +2,8 @@
 
 import { useMemo, useRef, useState } from "react";
 import { PALS, type Pal } from "@/lib/data";
-import { clearBox, exportBox, getBox, importBox, ownedCount, useBox } from "@/lib/box";
+import { clearBox, exportBox, getBox, importBox, ownedCount, ownedGenders, useBox } from "@/lib/box";
+import type { BoxCopy } from "@/lib/box-shared";
 import { GenderToggle, PalIcon, PalLink, PalName, SearchInput } from "./ui";
 
 const COLLAPSE_KEY = "hatchery.box.collapsed";
@@ -146,7 +147,7 @@ export function BoxScreen({ active }: { active: boolean }) {
           {showOwnedRows && (
             <ul className="rounded-(--radius-card) bg-surface border border-line overflow-hidden">
               {ownedPals.map((p) => (
-                <OwnRow key={p.internal} pal={p} owned={box[p.internal]} />
+                <OwnRow key={p.internal} pal={p} copies={box[p.internal]} />
               ))}
             </ul>
           )}
@@ -173,7 +174,7 @@ export function BoxScreen({ active }: { active: boolean }) {
         {rest.length > 0 && (
           <ul className="rounded-(--radius-card) bg-surface border border-line overflow-hidden">
             {rest.map((p) => (
-              <OwnRow key={p.internal} pal={p} owned={box[p.internal]} />
+              <OwnRow key={p.internal} pal={p} copies={box[p.internal]} />
             ))}
           </ul>
         )}
@@ -245,16 +246,20 @@ export function BoxScreen({ active }: { active: boolean }) {
   );
 }
 
-function OwnRow({ pal, owned }: { pal: Pal; owned: { m: boolean; f: boolean } | undefined }) {
+function OwnRow({ pal, copies }: { pal: Pal; copies: BoxCopy[] | undefined }) {
+  const owned = ownedGenders(copies);
   return (
     <li className="flex items-center gap-3 p-2.5 pl-3 not-first:border-t not-first:border-line">
       <PalLink pal={pal} className="flex items-center gap-3 min-w-0 flex-1">
         <PalIcon pal={pal} size={40} />
         <PalName pal={pal} />
+        {(copies?.length ?? 0) > 1 && (
+          <span className="tnum shrink-0 text-xs text-ink-muted">{copies!.length}×</span>
+        )}
       </PalLink>
       <div className="ml-auto flex gap-1.5 shrink-0">
-        <GenderToggle pal={pal} gender="MALE" on={owned?.m ?? false} />
-        <GenderToggle pal={pal} gender="FEMALE" on={owned?.f ?? false} />
+        <GenderToggle pal={pal} gender="MALE" on={owned.m} />
+        <GenderToggle pal={pal} gender="FEMALE" on={owned.f} />
       </div>
     </li>
   );

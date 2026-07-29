@@ -5,10 +5,11 @@
  *
  *   npx tsx scripts/e2e-traits.mts
  *
- * Covers: full passive entry with wanted/riding-along toggling, plan odds
- * that price the junk (40% for a 2-wanted 1-junk pool), logging a hatch at a
- * checkpoint, the replan reaching "done", persistence across reload, and
- * Start over.
+ * Covers: goal + desired-trait entry, cataloging carrier copies through the
+ * staged sheet, plan odds that price the junk (40% for a 2-wanted 1-junk
+ * pool), the plan staying put while a sheet is mid-edit (the old per-chip
+ * replan bug), the Other-routes sheet, logging a hatch at a checkpoint, the
+ * replan reaching "done", persistence across reload, and Start over.
  */
 import { spawn } from "node:child_process";
 import { chromium, type Page } from "playwright";
@@ -89,30 +90,38 @@ try {
   await openTraitsTab(page);
   console.log("ok: signed up, Traits tab open");
 
-  // Carrier 1: Lamball (male), Swift wanted + Coward riding along.
-  await page.getByRole("button", { name: "Add a pal with passives you want" }).click();
-  await pickInDialog(page, "Lamball");
-  // the passive picker auto-opens for a fresh carrier
-  await pickInDialog(page, "Swift");
-  await page.getByRole("button", { name: "+ passive" }).first().click();
-  await pickInDialog(page, "Coward");
-  // Coward comes in wanted; one tap flips it to riding along.
-  await page.getByRole("button", { name: "Coward: passes to the goal" }).click();
-  await page.getByRole("button", { name: "Coward: rides along" }).waitFor();
-  console.log("ok: carrier with a wanted and a riding-along passive");
-
-  // Carrier 2: Chikipi (female), Artisan wanted.
-  await page.getByRole("button", { name: "Add another carrier" }).click();
-  await pickInDialog(page, "Chikipi");
-  await pickInDialog(page, "Artisan");
-  await page
-    .getByRole("radiogroup", { name: "Chikipi gender" })
-    .getByRole("radio", { name: "female" })
-    .click();
-
-  // Goal: Teafant, the direct child of Lamball x Chikipi.
+  // Goal: Teafant, the direct child of Lamball x Chikipi, wanting Swift + Artisan.
   await page.getByRole("button", { name: /Where should the traits end up/ }).click();
   await pickInDialog(page, "Teafant");
+  await page.getByRole("button", { name: "+ trait" }).click();
+  await pickInDialog(page, "Swift");
+  await page.getByRole("button", { name: "+ trait" }).click();
+  await pickInDialog(page, "Artisan");
+  await page.getByText("No pal you've entered carries", { exact: false }).waitFor();
+  console.log("ok: goal set with two desired traits, coverage hint shows");
+
+  // Carrier 1: a male Lamball carrying Swift plus Coward riding along,
+  // entered all at once in the staged sheet.
+  await page.getByRole("button", { name: "Add a pal that carries these traits" }).click();
+  await pickInDialog(page, "Lamball");
+  await page.getByRole("button", { name: "Add a copy" }).click();
+  // the passive picker auto-opens for the fresh copy
+  await pickInDialog(page, "Swift");
+  await page.getByRole("button", { name: "+ passive" }).click();
+  await pickInDialog(page, "Coward");
+  await page.getByRole("button", { name: "Save" }).click();
+  console.log("ok: carrier cataloged with a wanted and a ride-along passive");
+
+  // Carrier 2: a female Chikipi carrying Artisan.
+  await page.getByRole("button", { name: "Add another carrier" }).click();
+  await pickInDialog(page, "Chikipi");
+  await page.getByRole("button", { name: "Add a copy" }).click();
+  await pickInDialog(page, "Artisan");
+  await page
+    .getByRole("radiogroup", { name: "Chikipi copy 1 gender" })
+    .getByRole("radio", { name: "female" })
+    .click();
+  await page.getByRole("button", { name: "Save" }).click();
 
   // One pairing; pool = Swift + Artisan wanted, Coward junk -> 40% per egg.
   await page.getByText("1 pairing", { exact: false }).waitFor();
@@ -120,25 +129,43 @@ try {
   await page.getByText("1 unwanted in the pool", { exact: false }).waitFor();
   console.log("ok: plan prices the diluted pool at 40% per egg");
 
-  // Log the hatch: female, expected passives kept as-is.
+  // The old bug: adding a passive replanned instantly. Now edits stage in the
+  // sheet and the plan must not move until Save.
+  await page.getByRole("button", { name: "Edit" }).first().click();
+  await page.getByRole("button", { name: "+ passive" }).click();
+  await pickInDialog(page, "Brave");
+  await page.getByText("40% per egg", { exact: false }).waitFor();
+  await page.locator("dialog[open]").last().getByRole("button", { name: "Close" }).click();
+  await page.getByText("40% per egg", { exact: false }).waitFor();
+  console.log("ok: mid-edit passives don't replan; cancel discards them");
+
+  // Other routes: with only these two carriers there is nothing to swap to.
+  await page.getByRole("button", { name: "Other routes" }).click();
+  await page.getByText("No other route to offer", { exact: false }).waitFor();
+  await page.locator("dialog[open]").last().getByRole("button", { name: "Close" }).click();
+  console.log("ok: alternatives sheet reports no other route for a two-pal box");
+
+  // Log the hatch: female, expected passives kept as-is -> the goal is done.
   await page.getByRole("button", { name: "Hatched it" }).click();
-  await page.getByRole("radiogroup", { name: "hatched gender" }).getByRole("radio", { name: "female" }).click();
+  await page
+    .getByRole("radiogroup", { name: "hatched gender" })
+    .getByRole("radio", { name: "female" })
+    .click();
   await page.getByRole("button", { name: "Add to the plan" }).click();
   await page.getByText("Hatched along the way").waitFor();
   await page.getByText("already is the goal", { exact: false }).waitFor();
-  console.log("ok: hatch logged, replan reaches done");
+  console.log("ok: hatch logged into the box, replan reaches done");
 
-  // Reload: everything persists.
+  // Reload: everything persists (session locally, copies through the box).
   await page.reload();
   await openTraitsTab(page);
   await page.getByText("Hatched along the way").waitFor();
   await page.getByText("already is the goal", { exact: false }).waitFor();
   console.log("ok: state survives a reload");
 
-  // Start over needs a second tap, then clears.
+  // Start over needs a second tap, then clears the session (not the box).
   await page.getByRole("button", { name: "Start over" }).click();
   await page.getByRole("button", { name: "Tap again to clear" }).click();
-  await page.getByRole("button", { name: "Add a pal with passives you want" }).waitFor();
   await page.getByText("Move traits, not just species").waitFor();
   console.log("ok: start over clears the session");
 

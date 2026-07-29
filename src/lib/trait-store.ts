@@ -1,56 +1,60 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { byInternal, type Gender, type Pal } from "./data";
+import { byInternal, type Pal } from "./data";
+import { isTraitKey } from "./box-shared";
 
 /**
- * The Traits tab's working state: carriers with their full passive lists,
- * the goal pal, extras noted on plain partners, and hatches logged along the
- * way. Device-local by design (localStorage only, no server sync): a breeding
- * session lives on the device running the game session.
+ * The Traits tab's working state: the goal pal, the desired trait keys, the
+ * hatches logged along the way (as references to box copies; the copies
+ * themselves live in the synced box), and the species/copies the user
+ * steered away from when picking an alternative route. Device-local by
+ * design (localStorage only, no server sync): a breeding session lives on
+ * the device running the game session.
+ *
+ * v1 sessions (carriers with per-slot wanted flags) migrate their goal,
+ * desired traits, and unnamed-trait counter; pal data now belongs in the box.
  */
 
-/** One passive on a pal: wanted passives pass to the goal, the rest ride
- * along and dilute the odds. Unnamed slots carry a stable "#n" id so a
- * hatched child can reference the same trait later. */
-export interface PassiveSlot {
-  name: string;
-  wanted: boolean;
-}
-
-export interface HolderRow {
+export interface HatchedRef {
   pal: Pal;
-  gender: Gender;
-  passives: PassiveSlot[];
-  /** logged from a plan checkpoint rather than entered as a starting carrier */
-  hatched: boolean;
+  copyId: string;
 }
 
 export interface TraitState {
   target: Pal | null;
-  holders: HolderRow[];
-  /** extras on plain partners, keyed by the pal's internal name */
-  partnerJunk: Record<string, string[]>;
+  /** the desired trait keys: passive names, or "#n" for unnamed traits */
+  desired: string[];
+  /** box copies logged from hatch checkpoints, in hatch order */
+  hatched: HatchedRef[];
+  /** species (internal names) excluded when the user picked another route */
+  avoidSpecies: string[];
+  /** box copies ("<internal>:<id>") excluded the same way */
+  avoidCopies: string[];
   /** next id for an unnamed trait ("#n") */
   seq: number;
 }
 
-const KEY = "hatchery.traits.v1";
-const DEFAULT: TraitState = { target: null, holders: [], partnerJunk: {}, seq: 1 };
+const KEY = "hatchery.traits.v2";
+const V1_KEY = "hatchery.traits.v1";
+const DEFAULT: TraitState = {
+  target: null,
+  desired: [],
+  hatched: [],
+  avoidSpecies: [],
+  avoidCopies: [],
+  seq: 1,
+};
 
 let cache: TraitState | null = null;
 const listeners = new Set<() => void>();
 
-interface StoredHolder {
-  pal: string;
-  gender: Gender;
-  passives: PassiveSlot[];
-  hatched: boolean;
-}
 interface Stored {
   target: string | null;
-  holders: StoredHolder[];
-  partnerJunk: Record<string, string[]>;
+  desired: string[];
+  hatched: { pal: string; copyId: string }[];
+  avoidSpecies: string[];
+  avoidCopies: string[];
   seq: number;
 }
 
@@ -58,31 +62,54 @@ function sanitize(raw: string | null): TraitState {
   if (!raw) return { ...DEFAULT };
   try {
     const s = JSON.parse(raw) as Partial<Stored>;
-    const holders: HolderRow[] = [];
-    for (const h of Array.isArray(s.holders) ? s.holders : []) {
-      const pal = byInternal.get(String(h?.pal));
-      if (!pal) continue;
-      const passives: PassiveSlot[] = [];
-      for (const p of Array.isArray(h?.passives) ? h.passives : [])
-        if (typeof p?.name === "string" && passives.length < 4)
-          passives.push({ name: p.name, wanted: !!p.wanted });
-      holders.push({
-        pal,
-        gender: h?.gender === "FEMALE" ? "FEMALE" : "MALE",
-        passives,
-        hatched: !!h?.hatched,
-      });
-    }
     const target = typeof s.target === "string" ? (byInternal.get(s.target) ?? null) : null;
-    const partnerJunk: Record<string, string[]> = {};
-    if (s.partnerJunk && typeof s.partnerJunk === "object")
-      for (const [k, v] of Object.entries(s.partnerJunk))
-        if (byInternal.has(k) && Array.isArray(v)) {
-          const names = v.filter((x): x is string => typeof x === "string").slice(0, 4);
-          if (names.length) partnerJunk[k] = names;
-        }
+    const desired: string[] = [];
+    for (const k of Array.isArray(s.desired) ? s.desired : [])
+      if (typeof k === "string" && isTraitKey(k) && !desired.includes(k) && desired.length < 4)
+        desired.push(k);
+    const hatched: HatchedRef[] = [];
+    for (const h of Array.isArray(s.hatched) ? s.hatched : []) {
+      const pal = byInternal.get(String(h?.pal));
+      if (pal && typeof h?.copyId === "string") hatched.push({ pal, copyId: h.copyId });
+    }
+    const strings = (v: unknown): string[] =>
+      Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 32) : [];
     const seq = typeof s.seq === "number" && s.seq >= 1 ? Math.floor(s.seq) : 1;
-    return { target, holders, partnerJunk, seq };
+    return {
+      target,
+      desired,
+      hatched,
+      avoidSpecies: strings(s.avoidSpecies),
+      avoidCopies: strings(s.avoidCopies),
+      seq,
+    };
+  } catch {
+    return { ...DEFAULT };
+  }
+}
+
+/** Carry a v1 session's goal, desired traits, and "#n" counter into v2. */
+function migrateV1(raw: string): TraitState {
+  try {
+    const s = JSON.parse(raw) as {
+      target?: unknown;
+      holders?: { passives?: { name?: unknown; wanted?: unknown }[] }[];
+      seq?: unknown;
+    };
+    const target = typeof s.target === "string" ? (byInternal.get(s.target) ?? null) : null;
+    const desired: string[] = [];
+    for (const h of Array.isArray(s.holders) ? s.holders : [])
+      for (const p of Array.isArray(h?.passives) ? h.passives : [])
+        if (
+          p?.wanted &&
+          typeof p.name === "string" &&
+          isTraitKey(p.name) &&
+          !desired.includes(p.name) &&
+          desired.length < 4
+        )
+          desired.push(p.name);
+    const seq = typeof s.seq === "number" && s.seq >= 1 ? Math.floor(s.seq) : 1;
+    return { ...DEFAULT, target, desired, seq };
   } catch {
     return { ...DEFAULT };
   }
@@ -91,7 +118,13 @@ function sanitize(raw: string | null): TraitState {
 function read(): TraitState {
   if (cache) return cache;
   if (typeof window === "undefined") return DEFAULT;
-  cache = sanitize(window.localStorage.getItem(KEY));
+  const raw = window.localStorage.getItem(KEY);
+  if (raw !== null) {
+    cache = sanitize(raw);
+    return cache;
+  }
+  const v1 = window.localStorage.getItem(V1_KEY);
+  cache = v1 !== null ? migrateV1(v1) : { ...DEFAULT };
   return cache;
 }
 
@@ -100,13 +133,10 @@ function persist(next: TraitState) {
   try {
     const stored: Stored = {
       target: next.target?.internal ?? null,
-      holders: next.holders.map((h) => ({
-        pal: h.pal.internal,
-        gender: h.gender,
-        passives: h.passives,
-        hatched: h.hatched,
-      })),
-      partnerJunk: next.partnerJunk,
+      desired: next.desired,
+      hatched: next.hatched.map((h) => ({ pal: h.pal.internal, copyId: h.copyId })),
+      avoidSpecies: next.avoidSpecies,
+      avoidCopies: next.avoidCopies,
       seq: next.seq,
     };
     window.localStorage.setItem(KEY, JSON.stringify(stored));
@@ -135,6 +165,7 @@ export function resetTraitState() {
   cache = { ...DEFAULT };
   try {
     window.localStorage.removeItem(KEY);
+    window.localStorage.removeItem(V1_KEY);
   } catch {
     // the in-memory state is already cleared
   }
