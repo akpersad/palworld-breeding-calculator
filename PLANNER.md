@@ -23,9 +23,10 @@ reverse-engineer the design from the code.
 - `scripts/verify-planner.mts` — seeded fuzz harness. `scripts/verify-engine.mts`
   — known-combo sanity suite.
 - `src/lib/trait-planner.ts` — separate planner for the Traits tab (funnel
-  marked passives from specific pals into a goal species). Depends on this
-  module only through `makePlanner` (prep chains for missing partners) and the
-  M/F masks; its own invariants live in `scripts/verify-trait-planner.mts`.
+  desired passives from the box's per-copy data into a goal species, deriving
+  carriers and cheapest partner copies itself). Depends on this module only
+  through `makePlanner` (prep chains for missing partners) and the M/F masks;
+  its own invariants live in `scripts/verify-trait-planner.mts`.
 
 ## Invariants (all enforced by the fuzz harness)
 

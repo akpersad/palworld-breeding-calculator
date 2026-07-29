@@ -11,16 +11,25 @@ every suggestion is gender-aware, because a pair of males breeds nothing.
   genders (with exactly which gender you're missing) / own one / own neither.
 - **Plan** — shortest breeding chain from your box to a target. Bred intermediates count as
   either gender (re-hatch the egg); owned pals only count as the genders you have.
-- **Traits** — funnel passive skills from specific pals into a goal species. Enter each
-  carrier's full passive list (named from the game list or left unnamed; the same named
-  passive on two carriers fills one goal slot) and mark which passives should pass on; the
-  rest ride along, dilute the inheritance pool, and the odds price that honestly. Plain
-  partners can be annotated with the extras they actually carry. Every pairing has a
-  "Hatched it" checkpoint: log the child's real passives and gender and the rest of the plan
-  recalculates from it (including telling you when re-hatching beats carrying a stray passive
-  forward). Progress persists per device (`src/lib/trait-store.ts`). Design and invariants:
-  `src/lib/trait-planner.ts` header and `scripts/verify-trait-planner.mts`.
-- **Box** — mark owned pals per gender, search, export/import JSON, clear.
+- **Traits** — funnel passive skills from the pals you own into a goal species. Declare the
+  goal's desired traits once (named from the game list, or tracked unnamed; the same named
+  passive on two pals fills one goal slot); every box copy that carries one becomes a carrier
+  automatically. A copy's other passives ride along, dilute the inheritance pool, and the odds
+  price that honestly; copies whose passives aren't entered yet are assumed to carry 2
+  ride-alongs, so an unentered pal never looks artificially cheaper than a cataloged one. Per
+  pairing the plan picks the most efficient copy you own (and says which), pal data is entered
+  through a staged copy editor that only replans on Save, and "Other routes" offers ranked
+  alternatives when you'd rather not use the suggested starters. Every pairing has a
+  "Hatched it" checkpoint: log the child's real passives and gender, it joins your box, and
+  the rest of the plan recalculates from it (including telling you when re-hatching beats
+  carrying a stray passive forward). The session (goal, desired traits, route choices)
+  persists per device (`src/lib/trait-store.ts`); the pals themselves live in the box and
+  sync. Design and invariants: `src/lib/trait-planner.ts` header and
+  `scripts/verify-trait-planner.mts`.
+- **Box** — mark owned pals per gender, with optional per-copy depth: every copy you own with
+  its gender and full passive list, edited through "Copies & passives" on a pal's page or
+  straight from a Traits pairing. Search, export/import JSON, clear. Legacy exports (m/f
+  flags) still import; each flag becomes one copy with passives not yet entered.
 - **Pals** — the full directory: search, element and work-suitability filters, stat sorting.
   Every pal icon in the app links to its `/pal/[slug]` dossier page.
 
@@ -56,7 +65,8 @@ pre-accounts `hatchery:box` record into an account's box (dry run by default; se
 PostHog, armed only when `NEXT_PUBLIC_POSTHOG_KEY` is set at build time (Vercel env var;
 unset = every hook is a no-op). Events are identified by account username. Besides
 autocapture, the explicit signals: `tab_viewed`, `plan_viewed`, `trait_plan_viewed`,
-`trait_hatch_logged`, `trait_partner_extras`, `trait_reset`.
+`trait_hatch_logged`, `trait_alts_viewed`, `trait_alt_picked`, `trait_reset`,
+`box_copies_saved`.
 Traffic proxies through `/ingest` (rewrites in `next.config.ts`) so content blockers keep it;
 `/ingest` is exempt from the auth gate in `src/proxy.ts`, and must stay that way or the login
 page's own pageviews bounce to /login. Wrappers live in `src/lib/analytics.ts`, boot in
@@ -70,7 +80,7 @@ webdriver/headless browsers, so Playwright runs must mask `navigator.webdriver` 
 npm run dev      # local, no login gate, in-memory store
 npm run build    # production build
 npm run e2e      # auth + sync smoke: signup, toggle, sign out, second account
-npm run e2e:traits  # Traits tab drive: passive entry, junk odds, hatch logging, reset
+npm run e2e:traits  # Traits tab drive: staged copy entry, junk odds, alternatives, hatch logging, reset
 vercel           # or push to a git repo linked to Vercel
 ```
 

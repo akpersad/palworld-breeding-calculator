@@ -58,8 +58,22 @@ re-hatching beats breeding through a child that gained a stray passive.
 Session state persists per device in `src/lib/trait-store.ts` with a
 start-over reset; unnamed traits carry stable "#n" ids so logged hatches can
 reference them. E2E drive: `scripts/e2e-traits.mts` (`npm run e2e:traits`).
-Still open from the full version: passives tracked on box pals (needs 2.1)
-and cheapest-source lookup.
+
+**Shipped v2 (box-copies rework, 2026-07-29, PR #9):** the full version,
+built on box model v2 (2.1). Desired traits are declared once on the goal;
+every cataloged box copy carrying one becomes a carrier automatically, so the
+"cheapest source" lookup is now just what the planner does: per species and
+gender it uses the copy with the least junk and reports which one
+(`TraitParent.copyId`). Copies without passives entered are assumed to carry
+`ASSUMED_PASSIVES` (2) ride-alongs, so unentered pals never look artificially
+cheaper than cataloged ones; when a species' male and female loads differ the
+pairing is priced per gender. Passive entry stages in a copy-editor sheet
+(`src/components/CopySheet.tsx`) and replans only on Save; "Other routes"
+re-plans with avoid-lists (species/copies) for ranked alternatives; hatch
+checkpoints log straight into the box. The per-plan carrier list, per-slot
+wanted toggles, and `partnerJunk` annotations are gone. Session state moved
+to `hatchery.traits.v2` (v1 carries over goal + desired traits + "#n"
+counter; pal data now lives in the box). 1.1 is essentially complete.
 
 ### 1.2 Cost-aware planning (fix the known quirk)
 **Value: high / Effort: medium**
@@ -78,6 +92,10 @@ and cheapest-source lookup.
 One plan is an answer; three plans are a decision. Show top-k distinct chains,
 and let the user exclude a pal ("my only Anubis is my ride, don't breed her")
 and re-plan. Exclusion is cheap: drop the pal from the availability seed.
+
+**Shipped for the Traits tab (2026-07-29):** "Other routes" generates ranked
+alternatives by re-planning with avoid-lists over box species/copies, and a
+picked route persists in the session (undoable). Still open for the Plan tab.
 
 ### 1.4 "What can I hatch right now?"
 **Value: medium-high / Effort: small-medium**
@@ -118,6 +136,16 @@ my three Direhowls should I use") it needs to become a list of individuals:
 - UI cost is real: the fast ♂/♀ tap-toggle must survive. Adding an individual
   with passives should be optional depth, not required ceremony.
 - Sync payload stays one JSON blob; nothing server-side changes.
+
+**Shipped (2026-07-29, with the Traits v2 rework):** entries are per-copy
+lists `{ id, g, p }` (gender + passive list; `p: null` = not entered yet, and
+the trait planner then assumes 2 ride-alongs). Legacy `{m,f}` records parse as
+one uncataloged copy per owned gender, so local caches and server records
+migrate lazily through `sanitizeBox` with no version field needed; export/
+import accepts both shapes. The ♂/♀ tap-toggle survived (on = add an
+uncataloged copy, off = remove that gender's copies), and per-copy depth is
+optional, entered through the CopySheet (pal pages, Traits pairings). Not
+done: nickname/note fields.
 
 ### 2.2 Multiple boxes (worlds/saves)
 **Value: medium / Effort: small-medium**
@@ -258,8 +286,8 @@ from anywhere imports directly.
 | 1 | 3.4 CI + checked-in e2e | Everything after gets cheaper and safer |
 | 2 | 1.2 cost-aware planning | Fixes the known quirk; pure engine work, no model changes |
 | 3 | 5.1 plan checklist | Biggest daily-use win with current data model |
-| 4 | 2.1 box model v2 | The foundation the headline feature needs |
-| 5 | 1.1 passive planning | The moat; nothing else out there does this against *your* box |
+| 4 | 2.1 box model v2 — shipped 2026-07-29 | The foundation the headline feature needs |
+| 5 | 1.1 passive planning — shipped 2026-07-29 | The moat; nothing else out there does this against *your* box |
 | 6 | 3.1 sync status, 2.2 multi-box, 5.3 filters | Fast follows, mostly independent |
 
 Items deliberately not listed: monetization, social features.
