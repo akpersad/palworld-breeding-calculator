@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { track } from "@/lib/analytics";
 import { byInternal, PALS, type Gender, type Pal } from "@/lib/data";
-import { toOwnedMap, useBox } from "@/lib/box";
+import { addCopy, getBox, setCopies, toCopiesMap, useBox } from "@/lib/box";
+import type { BoxCopy } from "@/lib/box-shared";
 import { M, F, type PlanStep } from "@/lib/planner";
 import {
-  distinctTraitKeys,
   planTraits,
+  type PlanOptions,
   type TraitParent,
   type TraitStep,
 } from "@/lib/trait-planner";
@@ -15,179 +16,219 @@ import {
   resetTraitState,
   updateTraitState,
   useTraitState,
-  type HolderRow,
-  type PassiveSlot,
+  type HatchedRef,
 } from "@/lib/trait-store";
-import passivesRaw from "@/data/passives.json";
-import { EmptyState, GenderMark, PalIcon, PalLink, PalName, PickerButton, PalPicker, SearchInput } from "./ui";
-
-interface Passive {
-  internal: string;
-  name: string;
-  rank: number;
-}
-const PASSIVES = (passivesRaw as { passives: Passive[] }).passives;
-
-const MAX_CARRIERS = 6;
-
-const isUnnamedKey = (name: string) => name.startsWith("#");
-const traitLabel = (k: string | null) =>
-  k === null ? "unnamed trait" : isUnnamedKey(k) ? `trait ${k.slice(1)}` : k;
+import {
+  CopySheet,
+  CrossIcon,
+  GenderRadio,
+  PassiveChips,
+  PassivePicker,
+  isUnnamedKey,
+  traitLabel,
+} from "./CopySheet";
+import { EmptyState, GenderMark, PalIcon, PalLink, PalName, PickerButton, PalPicker } from "./ui";
 
 const fmtEggs = (eggs: number) => (eggs < 10 ? eggs.toFixed(1) : String(Math.round(eggs)));
 
 /** A pending checkpoint: what the child of one pairing actually hatched with. */
 interface HatchDraft {
   step: TraitStep;
-  slots: PassiveSlot[];
+  slots: string[];
   gender: Gender | null;
 }
 
-type PassivePickFor =
-  | { kind: "holder"; index: number }
-  | { kind: "hatch" }
-  | { kind: "partner"; internal: string };
+/** One alternative route: its first pairing, cost, and the avoids that pick it. */
+interface Alt {
+  a: TraitParent;
+  b: TraitParent;
+  child: number;
+  totalEggs: number;
+  stepCount: number;
+  avoidSpecies: string[];
+  avoidCopies: string[];
+}
+
+/** Session avoid lists (internal names) as the planner's idx-keyed sets. */
+function toPlannerAvoid(avoidSpecies: readonly string[], avoidCopies: readonly string[]): PlanOptions {
+  const species = new Set<number>();
+  for (const n of avoidSpecies) {
+    const pal = byInternal.get(n);
+    if (pal) species.add(pal.idx);
+  }
+  const copies = new Set<string>();
+  for (const k of avoidCopies) {
+    const at = k.indexOf(":");
+    const pal = at > 0 ? byInternal.get(k.slice(0, at)) : undefined;
+    if (pal) copies.add(`${pal.idx}:${k.slice(at + 1)}`);
+  }
+  return { avoidSpecies: species, avoidCopies: copies };
+}
 
 export function TraitScreen() {
-  const { target, holders, partnerJunk, seq } = useTraitState();
-  const [picking, setPicking] = useState<"target" | "holder" | null>(null);
-  const [passivePick, setPassivePick] = useState<PassivePickFor | null>(null);
+  const { target, desired, hatched, avoidSpecies, avoidCopies } = useTraitState();
+  const [picking, setPicking] = useState<"target" | "carrier" | null>(null);
+  const [pickingTrait, setPickingTrait] = useState(false);
+  const [editPal, setEditPal] = useState<Pal | null>(null);
   const [hatch, setHatch] = useState<HatchDraft | null>(null);
+  const [hatchPick, setHatchPick] = useState(false);
+  const [alts, setAlts] = useState<Alt[] | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const setHolders = (up: (hs: HolderRow[]) => HolderRow[]) =>
-    updateTraitState((s) => ({ ...s, holders: up(s.holders) }));
-
   const box = useBox();
-  const owned = useMemo(() => toOwnedMap(box), [box]);
-
-  const mapped = useMemo(
-    () =>
-      holders.map((h) => ({
-        species: h.pal.idx,
-        gender: h.gender,
-        traits: h.passives.filter((p) => p.wanted).map((p) => p.name),
-        junk: h.passives.filter((p) => !p.wanted).map((p) => p.name),
-      })),
-    [holders]
+  const copiesMap = useMemo(() => toCopiesMap(box), [box]);
+  const plannerAvoid = useMemo(
+    () => toPlannerAvoid(avoidSpecies, avoidCopies),
+    [avoidSpecies, avoidCopies]
   );
-  const distinct = useMemo(() => distinctTraitKeys(mapped).length, [mapped]);
-  const junkMap = useMemo(() => {
-    const m = new Map<number, string[]>();
-    for (const [internal, names] of Object.entries(partnerJunk)) {
-      const pal = byInternal.get(internal);
-      if (pal && names.length) m.set(pal.idx, names);
-    }
-    return m;
-  }, [partnerJunk]);
 
   const result = useMemo(() => {
-    if (!target || mapped.every((h) => h.traits.length === 0)) return null;
-    return planTraits(mapped, target.idx, owned, junkMap);
-  }, [target, mapped, owned, junkMap]);
+    if (!target || desired.length === 0) return null;
+    return planTraits(desired, target.idx, copiesMap, plannerAvoid);
+  }, [target, desired, copiesMap, plannerAvoid]);
 
   useEffect(() => {
     if (!result || !target) return;
     track("trait_plan_viewed", {
       kind: result.kind,
       goal: target.name,
-      carriers: holders.length,
-      traits: distinct,
+      traits: desired.length,
       steps: result.kind === "plan" ? result.steps.length : 0,
     });
-  }, [result, target, holders.length, distinct]);
+  }, [result, target, desired.length]);
 
-  // holders the current plan actually breeds from, to flag logged hatches
+  // hatched copies resolved against the box (a copy can be edited or removed there)
+  const hatchedRows = useMemo(
+    () =>
+      hatched
+        .map((ref) => ({ ref, copy: box[ref.pal.internal]?.find((c) => c.id === ref.copyId) }))
+        .filter((r): r is { ref: HatchedRef; copy: BoxCopy } => r.copy !== undefined),
+    [hatched, box]
+  );
+  const hatchedKeys = useMemo(
+    () => new Set(hatched.map((h) => `${h.pal.internal}:${h.copyId}`)),
+    [hatched]
+  );
+
+  // copies that carry a desired trait: the carriers the planner works from
+  const carriers = useMemo(() => {
+    const out: { pal: Pal; copy: BoxCopy }[] = [];
+    for (const [internal, list] of Object.entries(box)) {
+      const pal = byInternal.get(internal);
+      if (!pal) continue;
+      for (const c of list)
+        if (c.p?.some((p) => desired.includes(p)) && !hatchedKeys.has(`${internal}:${c.id}`))
+          out.push({ pal, copy: c });
+    }
+    return out;
+  }, [box, desired, hatchedKeys]);
+
+  // desired traits no copy in the box carries yet
+  const uncovered = useMemo(
+    () =>
+      desired.filter(
+        (k) => !Object.values(box).some((list) => list.some((c) => c.p?.includes(k)))
+      ),
+    [desired, box]
+  );
+
+  // copies the current plan actually breeds from, to flag logged hatches
   // whose extra passives priced them out
-  const usedHolders = useMemo(() => {
-    const s = new Set<number>();
+  const usedCopies = useMemo(() => {
+    const s = new Set<string>();
     if (result?.kind === "plan")
       for (const st of result.steps)
         for (const p of [st.a, st.b])
-          if (p.kind === "holder" && p.holder !== undefined) s.add(p.holder);
+          if (p.copyId !== undefined) s.add(`${PALS[p.species].internal}:${p.copyId}`);
     return s;
   }, [result]);
 
-  const updateHolder = (i: number, patch: Partial<HolderRow>) =>
-    setHolders((hs) => hs.map((h, j) => (j === i ? { ...h, ...patch } : h)));
-  const removeHolder = (i: number) => setHolders((hs) => hs.filter((_, j) => j !== i));
-  const togglePassive = (i: number, p: number) =>
-    setHolders((hs) =>
-      hs.map((h, j) =>
-        j === i
-          ? {
-              ...h,
-              passives: h.passives.map((s, q) => (q === p ? { ...s, wanted: !s.wanted } : s)),
-            }
-          : h
-      )
-    );
-  const removePassive = (i: number, p: number) =>
-    setHolders((hs) =>
-      hs.map((h, j) => (j === i ? { ...h, passives: h.passives.filter((_, q) => q !== p) } : h))
-    );
-
-  const pickPassive = (name: string | null) => {
-    const resolved = name ?? `#${seq}`;
-    if (name === null) updateTraitState((s) => ({ ...s, seq: s.seq + 1 }));
-    if (!passivePick) return;
-    if (passivePick.kind === "holder") {
-      const at = passivePick.index;
-      setHolders((hs) =>
-        hs.map((h, j) =>
-          j === at && h.passives.length < 4
-            ? { ...h, passives: [...h.passives, { name: resolved, wanted: true }] }
-            : h
-        )
-      );
-    } else if (passivePick.kind === "hatch") {
-      setHatch((h) =>
-        h && h.slots.length < 4
-          ? { ...h, slots: [...h.slots, { name: resolved, wanted: false }] }
-          : h
-      );
-    } else {
-      const key = passivePick.internal;
-      updateTraitState((s) => {
-        const cur = s.partnerJunk[key] ?? [];
-        if (cur.length >= 4 || cur.includes(resolved)) return s;
-        return { ...s, partnerJunk: { ...s.partnerJunk, [key]: [...cur, resolved] } };
-      });
-      track("trait_partner_extras", { partner: key });
-    }
-  };
-  const removePartnerJunk = (internal: string, name: string) =>
+  const pickDesired = (name: string | null) => {
     updateTraitState((s) => {
-      const next = (s.partnerJunk[internal] ?? []).filter((n) => n !== name);
-      const copy = { ...s.partnerJunk };
-      if (next.length === 0) delete copy[internal];
-      else copy[internal] = next;
-      return { ...s, partnerJunk: copy };
+      const key = name ?? `#${s.seq}`;
+      if (s.desired.includes(key) || s.desired.length >= 4) return s;
+      return { ...s, desired: [...s.desired, key], seq: name === null ? s.seq + 1 : s.seq };
     });
+  };
+  const removeDesired = (key: string) =>
+    updateTraitState((s) => ({ ...s, desired: s.desired.filter((k) => k !== key) }));
 
-  const openHatch = (step: TraitStep, traitKeys: (string | null)[]) => {
-    const slots: PassiveSlot[] = [];
-    traitKeys.forEach((k, i) => {
-      if (k !== null && step.childTraitBits & (1 << i)) slots.push({ name: k, wanted: true });
-    });
+  const openHatch = (step: TraitStep, traitKeys: string[]) => {
+    const slots = traitKeys.filter((_, i) => step.childTraitBits & (1 << i));
     setHatch({ step, slots, gender: null });
   };
   const confirmHatch = () => {
     if (!hatch || !hatch.gender) return;
     const pal = PALS[hatch.step.child];
-    setHolders((hs) => [
-      ...hs,
-      { pal, gender: hatch.gender!, passives: hatch.slots, hatched: true },
-    ]);
+    const copyId = addCopy(pal.internal, hatch.gender, hatch.slots);
+    updateTraitState((s) => ({ ...s, hatched: [...s.hatched, { pal, copyId }] }));
     track("trait_hatch_logged", {
       child: pal.name,
-      extras: hatch.slots.filter((s) => !s.wanted).length,
+      extras: hatch.slots.filter((n) => !desired.includes(n)).length,
     });
     setHatch(null);
   };
+  const unlogHatch = (ref: HatchedRef) => {
+    const list = getBox()[ref.pal.internal] ?? [];
+    setCopies(
+      ref.pal.internal,
+      list.filter((c) => c.id !== ref.copyId)
+    );
+    updateTraitState((s) => ({
+      ...s,
+      hatched: s.hatched.filter(
+        (h) => !(h.pal.internal === ref.pal.internal && h.copyId === ref.copyId)
+      ),
+    }));
+  };
 
-  const hasAnything = target !== null || holders.length > 0 || Object.keys(partnerJunk).length > 0;
+  // Alternative routes: re-plan while steering away from the current first
+  // pairing's box-side pals, up to three times.
+  const openAlts = () => {
+    if (!target || result?.kind !== "plan") return;
+    const out: Alt[] = [];
+    const avSp = new Set(avoidSpecies);
+    const avCp = new Set(avoidCopies);
+    let plan = result;
+    for (let k = 0; k < 3; k++) {
+      const before = avSp.size + avCp.size;
+      for (const p of [plan.steps[0].a, plan.steps[0].b]) {
+        const internal = PALS[p.species].internal;
+        if (p.copyId !== undefined) avCp.add(`${internal}:${p.copyId}`);
+        else if (p.kind === "partner" && p.owned) avSp.add(internal);
+      }
+      if (avSp.size + avCp.size === before) break; // nothing left to steer around
+      const r = planTraits(desired, target.idx, copiesMap, toPlannerAvoid([...avSp], [...avCp]));
+      if (r.kind !== "plan") break;
+      out.push({
+        a: r.steps[0].a,
+        b: r.steps[0].b,
+        child: r.steps[0].child,
+        totalEggs: r.totalEggs,
+        stepCount: r.steps.length,
+        avoidSpecies: [...avSp],
+        avoidCopies: [...avCp],
+      });
+      plan = r;
+    }
+    setAlts(out);
+    track("trait_alts_viewed", { count: out.length });
+  };
+  const pickAlt = (alt: Alt) => {
+    updateTraitState((s) => ({
+      ...s,
+      avoidSpecies: alt.avoidSpecies,
+      avoidCopies: alt.avoidCopies,
+    }));
+    track("trait_alt_picked", {});
+    setAlts(null);
+  };
+  const clearAvoids = () =>
+    updateTraitState((s) => ({ ...s, avoidSpecies: [], avoidCopies: [] }));
+
+  const hasAnything =
+    target !== null || desired.length > 0 || hatched.length > 0 || avoidSpecies.length > 0;
   const reset = () => {
     if (!confirmReset) {
       setConfirmReset(true);
@@ -201,26 +242,16 @@ export function TraitScreen() {
     track("trait_reset", {});
   };
 
-  const carriers = holders.map((h, i) => ({ h, i })).filter((x) => !x.h.hatched);
-  const hatched = holders.map((h, i) => ({ h, i })).filter((x) => x.h.hatched);
-
-  const pickTaken: string[] =
-    passivePick?.kind === "holder"
-      ? (holders[passivePick.index]?.passives.map((p) => p.name) ?? [])
-      : passivePick?.kind === "hatch"
-        ? (hatch?.slots.map((s) => s.name) ?? [])
-        : passivePick
-          ? (partnerJunk[passivePick.internal] ?? [])
-          : [];
+  const unnamedKeys = desired.filter(isUnnamedKey);
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-sm font-semibold text-ink-muted">
-            Trait carriers
-            {holders.length > 0 && (
-              <span className="tnum font-normal"> · {distinct} of 4 goal slots</span>
+            Goal
+            {desired.length > 0 && (
+              <span className="tnum font-normal"> · {desired.length} of 4 trait slots</span>
             )}
           </h2>
           {hasAnything && (
@@ -232,76 +263,106 @@ export function TraitScreen() {
             </button>
           )}
         </div>
-        {carriers.map(({ h, i }) => (
-          <HolderCard
-            key={`${h.pal.internal}-${i}`}
-            row={h}
-            onChange={(patch) => updateHolder(i, patch)}
-            onRemove={() => removeHolder(i)}
-            onTogglePassive={(p) => togglePassive(i, p)}
-            onRemovePassive={(p) => removePassive(i, p)}
-            onAddPassive={() => setPassivePick({ kind: "holder", index: i })}
-          />
-        ))}
-        {carriers.length < MAX_CARRIERS && (
-          <button
-            onClick={() => setPicking("holder")}
-            className="pressable w-full flex items-center gap-3 p-3 min-h-[56px] rounded-(--radius-row) border border-dashed border-line text-left text-ink-muted"
-          >
-            <span className="w-9 h-9 rounded-full border border-dashed border-line bg-bg shrink-0 flex items-center justify-center text-lg leading-none">
-              +
-            </span>
-            {carriers.length === 0 ? "Add a pal with passives you want" : "Add another carrier"}
-          </button>
-        )}
-        {holders.some((h) => h.passives.length > 0) && (
-          <p className="px-1 text-xs text-ink-muted">
-            Tap a passive to flip it between passing to the goal (colored) and just riding along
-            (gray). Enter everything the pal carries so the odds are honest.
-          </p>
-        )}
-      </div>
-
-      {hatched.length > 0 && (
-        <div className="flex flex-col gap-1.5">
-          <h2 className="px-1 text-sm font-semibold text-ink-muted">Hatched along the way</h2>
-          {hatched.map(({ h, i }) => (
-            <HolderCard
-              key={`hatched-${h.pal.internal}-${i}`}
-              row={h}
-              badge="hatched"
-              note={
-                result?.kind === "plan" &&
-                h.passives.some((p) => p.wanted) &&
-                !usedHolders.has(i)
-                  ? "The plan does not use this one. Its extra passives make re-hatching cheaper than breeding through it."
-                  : undefined
-              }
-              onChange={(patch) => updateHolder(i, patch)}
-              onRemove={() => removeHolder(i)}
-              onTogglePassive={(p) => togglePassive(i, p)}
-              onRemovePassive={(p) => removePassive(i, p)}
-              onAddPassive={() => setPassivePick({ kind: "holder", index: i })}
-            />
-          ))}
-        </div>
-      )}
-
-      <div className="flex flex-col gap-1.5">
-        <h2 className="px-1 text-sm font-semibold text-ink-muted">Goal pal</h2>
         <PickerButton
           pal={target}
           placeholder="Where should the traits end up?"
           onClick={() => setPicking("target")}
         />
+        <div className="flex flex-wrap items-center gap-1.5 px-1">
+          {desired.map((k) => (
+            <span
+              key={k}
+              className="flex items-center rounded-full text-xs font-semibold text-accent bg-accent-soft"
+            >
+              <span className="pl-2.5 py-1">{traitLabel(k)}</span>
+              <button
+                onClick={() => removeDesired(k)}
+                aria-label={`Remove ${traitLabel(k)}`}
+                className="pressable pl-1 pr-1.5 py-1"
+              >
+                <CrossIcon className="w-3 h-3 opacity-60" />
+              </button>
+            </span>
+          ))}
+          {desired.length < 4 && (
+            <button
+              onClick={() => setPickingTrait(true)}
+              className="pressable text-xs font-semibold text-ink-muted border border-dashed border-line rounded-full px-2.5 py-1"
+            >
+              + trait
+            </button>
+          )}
+        </div>
+        {desired.length === 0 && (
+          <p className="px-1 text-xs text-ink-muted">
+            Add up to 4 passive skills the goal pal should end up with.
+          </p>
+        )}
       </div>
+
+      {desired.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <h2 className="px-1 text-sm font-semibold text-ink-muted">Carriers in your box</h2>
+          {carriers.map(({ pal, copy }) => (
+            <CopyCard
+              key={`${pal.internal}-${copy.id}`}
+              pal={pal}
+              copy={copy}
+              desired={desired}
+              onEdit={() => setEditPal(pal)}
+            />
+          ))}
+          <button
+            onClick={() => setPicking("carrier")}
+            className="pressable w-full flex items-center gap-3 p-3 min-h-[56px] rounded-(--radius-row) border border-dashed border-line text-left text-ink-muted"
+          >
+            <span className="w-9 h-9 rounded-full border border-dashed border-line bg-bg shrink-0 flex items-center justify-center text-lg leading-none">
+              +
+            </span>
+            {carriers.length === 0
+              ? "Add a pal that carries these traits"
+              : "Add another carrier"}
+          </button>
+          {uncovered.length > 0 && (
+            <p className="px-1 text-xs text-ink-muted">
+              No pal you&apos;ve entered carries{" "}
+              <span className="font-semibold">{uncovered.map(traitLabel).join(", ")}</span> yet.
+              The plan needs at least one carrier per trait.
+            </p>
+          )}
+        </div>
+      )}
+
+      {hatchedRows.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <h2 className="px-1 text-sm font-semibold text-ink-muted">Hatched along the way</h2>
+          {hatchedRows.map(({ ref, copy }) => (
+            <CopyCard
+              key={`hatched-${ref.pal.internal}-${copy.id}`}
+              pal={ref.pal}
+              copy={copy}
+              desired={desired}
+              badge="hatched"
+              note={
+                result?.kind === "plan" &&
+                copy.p?.some((n) => desired.includes(n)) &&
+                !usedCopies.has(`${ref.pal.internal}:${copy.id}`)
+                  ? "The plan does not use this one. Its extra passives make re-hatching cheaper than breeding through it."
+                  : undefined
+              }
+              onEdit={() => setEditPal(ref.pal)}
+              onRemove={() => unlogHatch(ref)}
+            />
+          ))}
+        </div>
+      )}
 
       {!result && (
         <EmptyState title="Move traits, not just species">
-          Add the pals whose passive skills you want to keep and enter everything each one
-          carries, keeping the passives you want colored in. Pick the pal they should end up in,
-          and Hatchery charts the lineage with honest odds at every pairing. Log each hatch as
-          you go and the plan updates from what you actually got.
+          Pick the pal the traits should end up in and the passive skills you want it to carry.
+          Then enter the pals you own, all their passives included, and Hatchery charts the
+          lineage with honest odds at every pairing. It picks the most efficient copy you have,
+          and copies you haven&apos;t entered are assumed to carry 2 ride-along passives.
         </EmptyState>
       )}
 
@@ -309,15 +370,20 @@ export function TraitScreen() {
         <Card>
           <p>
             That is <span className="font-medium">{result.total} distinct traits</span>, but a pal
-            can only hold 4 passive skills. Trim a slot, or name traits that are actually the same
-            skill so they share one.
+            can only hold 4 passive skills. Trim a slot.
           </p>
         </Card>
       )}
 
       {result?.kind === "unreachable" && target && (
         <Card>
-          {result.selfOnly ? (
+          {uncovered.length > 0 ? (
+            <p>
+              There is nothing to breed from yet. Add a carrier that has{" "}
+              <span className="font-medium">{uncovered.map(traitLabel).join(", ")}</span>, with
+              every passive it carries entered.
+            </p>
+          ) : result.selfOnly ? (
             <p>
               <span className="font-medium">{target.name}</span> only hatches from a{" "}
               {target.name} pair, so outside traits can never funnel in. Only a {target.name} that
@@ -351,10 +417,26 @@ export function TraitScreen() {
               </ol>
             </>
           )}
-          <h2 className="px-1 text-sm font-semibold text-ink-muted">
-            {result.steps.length} {result.steps.length === 1 ? "pairing" : "pairings"} · ~
-            {fmtEggs(result.totalEggs)} eggs expected
-          </h2>
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-sm font-semibold text-ink-muted">
+              {result.steps.length} {result.steps.length === 1 ? "pairing" : "pairings"} · ~
+              {fmtEggs(result.totalEggs)} eggs expected
+            </h2>
+            <button
+              onClick={openAlts}
+              className="pressable text-xs font-semibold text-accent border border-line rounded-full px-2.5 py-1"
+            >
+              Other routes
+            </button>
+          </div>
+          {(avoidSpecies.length > 0 || avoidCopies.length > 0) && (
+            <p className="px-1 text-xs text-ink-muted">
+              Some pals are set aside from earlier route choices.{" "}
+              <button onClick={clearAvoids} className="pressable font-semibold text-accent">
+                Use them again
+              </button>
+            </p>
+          )}
           <ol className="flex flex-col gap-2">
             {result.steps.map((st, i) => (
               <TraitStepCard
@@ -364,8 +446,7 @@ export function TraitScreen() {
                 targetIdx={target.idx}
                 traitKeys={result.traitKeys}
                 onHatched={() => openHatch(st, result.traitKeys)}
-                onPartnerExtras={(internal) => setPassivePick({ kind: "partner", internal })}
-                onRemovePartnerExtra={removePartnerJunk}
+                onEditParent={(species) => setEditPal(PALS[species])}
               />
             ))}
           </ol>
@@ -375,14 +456,14 @@ export function TraitScreen() {
               extra. Anything else dilutes the next pairing.
             </p>
             <p>
-              Odds count every passive you entered on your carriers. Plain partners are assumed
-              passive-free: if the one you use has extras, add them on its pairing so the odds
-              stay honest.
+              Odds count every passive on the copies you&apos;ve entered, and pals without
+              passives entered are assumed to carry 2 ride-alongs. Tap a parent to enter what
+              your copies really carry; the plan picks the most efficient one.
             </p>
             <p>
               After each hatch, tap &ldquo;Hatched it&rdquo; on that pairing and log what you got.
-              The rest of the plan recalculates from your real pal. The egg total also allows for
-              re-hatching when a pairing needs a specific gender.
+              It joins your box and the rest of the plan recalculates from your real pal. The egg
+              total also allows for re-hatching when a pairing needs a specific gender.
             </p>
           </div>
         </div>
@@ -390,43 +471,44 @@ export function TraitScreen() {
 
       <PalPicker
         open={picking !== null}
-        title={picking === "holder" ? "Trait carrier" : "Goal pal"}
+        title={picking === "carrier" ? "Trait carrier" : "Goal pal"}
         onClose={() => setPicking(null)}
         onPick={(pal) => {
-          if (picking === "holder") {
-            const at = holders.length;
-            setHolders((hs) => [...hs, { pal, gender: "MALE", passives: [], hatched: false }]);
-            // straight into passive entry: the pal's full list is the point
-            setPassivePick({ kind: "holder", index: at });
+          if (picking === "carrier") {
+            // straight into the copy editor: the pal's full list is the point
+            setEditPal(pal);
           } else updateTraitState((s) => ({ ...s, target: pal }));
         }}
       />
       <PassivePicker
-        open={passivePick !== null}
-        taken={pickTaken}
-        allowUnnamed={passivePick?.kind === "holder"}
-        onClose={() => setPassivePick(null)}
-        onPick={pickPassive}
+        open={pickingTrait}
+        taken={desired}
+        allowNewUnnamed
+        onClose={() => setPickingTrait(false)}
+        onPick={pickDesired}
       />
+      <CopySheet pal={editPal} desired={desired} onClose={() => setEditPal(null)} />
+      <AltSheet alts={alts} onPick={pickAlt} onClose={() => setAlts(null)} />
       <HatchSheet
         draft={hatch}
-        onToggle={(p) =>
-          setHatch((h) =>
-            h
-              ? {
-                  ...h,
-                  slots: h.slots.map((s, q) => (q === p ? { ...s, wanted: !s.wanted } : s)),
-                }
-              : h
-          )
+        desired={desired}
+        onRemoveSlot={(i) =>
+          setHatch((h) => (h ? { ...h, slots: h.slots.filter((_, q) => q !== i) } : h))
         }
-        onRemoveSlot={(p) =>
-          setHatch((h) => (h ? { ...h, slots: h.slots.filter((_, q) => q !== p) } : h))
-        }
-        onAddSlot={() => setPassivePick({ kind: "hatch" })}
+        onAddSlot={() => setHatchPick(true)}
         onGender={(g) => setHatch((h) => (h ? { ...h, gender: g } : h))}
         onConfirm={confirmHatch}
         onClose={() => setHatch(null)}
+      />
+      <PassivePicker
+        open={hatchPick}
+        taken={hatch?.slots ?? []}
+        unnamed={unnamedKeys}
+        onClose={() => setHatchPick(false)}
+        onPick={(name) => {
+          if (name === null) return;
+          setHatch((h) => (h && h.slots.length < 4 ? { ...h, slots: [...h.slots, name] } : h));
+        }}
       />
     </div>
   );
@@ -440,316 +522,96 @@ function Card({ children }: { children: React.ReactNode }) {
   );
 }
 
-function RankBadge({ rank }: { rank: number }) {
+/** Display chips for one box copy: desired passives colored, the rest gray. */
+function CopyChips({ copy, desired }: { copy: BoxCopy; desired: readonly string[] }) {
+  if (copy.p === null)
+    return <span className="text-xs text-ink-muted">Passives not entered yet.</span>;
+  if (copy.p.length === 0)
+    return <span className="text-xs text-ink-muted">No passives: a clean pal.</span>;
   return (
-    <span
-      className={`tnum shrink-0 text-xs font-semibold ${rank > 0 ? "text-accent" : "text-ink-muted"}`}
-    >
-      {rank > 0 ? `+${rank}` : rank}
+    <span className="flex flex-wrap items-center gap-1">
+      {copy.p.map((n, i) => (
+        <span
+          key={`${n}-${i}`}
+          className={`shrink-0 max-w-full truncate text-[11px] font-semibold rounded-full px-2 py-0.5 ${
+            desired.includes(n)
+              ? "text-accent bg-accent-soft"
+              : "text-ink-muted bg-bg border border-line"
+          }`}
+        >
+          {traitLabel(n)}
+        </span>
+      ))}
     </span>
   );
 }
 
-function CrossIcon({ className }: { className: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className={className}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.5"
-      strokeLinecap="round"
-    >
-      <path d="M6 6l12 12M18 6L6 18" />
-    </svg>
-  );
-}
-
-function GenderToggle({
-  value,
-  onChange,
-  label,
-}: {
-  value: Gender | null;
-  onChange: (g: Gender) => void;
-  label: string;
-}) {
-  return (
-    <div
-      className="flex rounded-full border border-line overflow-hidden shrink-0"
-      role="radiogroup"
-      aria-label={label}
-    >
-      {(["MALE", "FEMALE"] as const).map((g) => {
-        const on = value === g;
-        const male = g === "MALE";
-        return (
-          <button
-            key={g}
-            role="radio"
-            aria-checked={on}
-            aria-label={male ? "male" : "female"}
-            onClick={() => onChange(g)}
-            className={`pressable w-9 h-9 text-[15px] font-semibold ${
-              on
-                ? male
-                  ? "bg-male-soft text-male"
-                  : "bg-female-soft text-female"
-                : "bg-transparent text-ink-muted"
-            }`}
-          >
-            {male ? "♂" : "♀"}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/** Editable chips for a pal's passives: tap flips wanted, the cross removes. */
-function PassiveChips({
-  slots,
-  onToggle,
-  onRemove,
-  onAdd,
-}: {
-  slots: PassiveSlot[];
-  onToggle: (i: number) => void;
-  onRemove: (i: number) => void;
-  onAdd: () => void;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {slots.map((s, i) => (
-        <span
-          key={`${s.name}-${i}`}
-          className={`flex items-center rounded-full text-xs font-semibold ${
-            s.wanted ? "text-accent bg-accent-soft" : "text-ink-muted bg-bg border border-line"
-          }`}
-        >
-          <button
-            onClick={() => onToggle(i)}
-            aria-pressed={s.wanted}
-            aria-label={`${traitLabel(s.name)}: ${s.wanted ? "passes to the goal" : "rides along"}`}
-            className="pressable pl-2.5 py-1"
-          >
-            {traitLabel(s.name)}
-          </button>
-          <button
-            onClick={() => onRemove(i)}
-            aria-label={`Remove ${traitLabel(s.name)}`}
-            className="pressable pl-1 pr-1.5 py-1"
-          >
-            <CrossIcon className="w-3 h-3 opacity-60" />
-          </button>
-        </span>
-      ))}
-      {slots.length < 4 && (
-        <button
-          onClick={onAdd}
-          className="pressable text-xs font-semibold text-ink-muted border border-dashed border-line rounded-full px-2.5 py-1"
-        >
-          + passive
-        </button>
-      )}
-    </div>
-  );
-}
-
-function HolderCard({
-  row,
+/** One carrier or hatched copy: identity, its passives, and an edit hook. */
+function CopyCard({
+  pal,
+  copy,
+  desired,
   badge,
   note,
-  onChange,
+  onEdit,
   onRemove,
-  onTogglePassive,
-  onRemovePassive,
-  onAddPassive,
 }: {
-  row: HolderRow;
+  pal: Pal;
+  copy: BoxCopy;
+  desired: readonly string[];
   badge?: string;
   note?: string;
-  onChange: (patch: Partial<HolderRow>) => void;
-  onRemove: () => void;
-  onTogglePassive: (i: number) => void;
-  onRemovePassive: (i: number) => void;
-  onAddPassive: () => void;
+  onEdit: () => void;
+  onRemove?: () => void;
 }) {
   return (
     <div className="flex flex-col gap-2 p-2 pl-3 rounded-(--radius-row) bg-surface border border-line">
       <div className="flex items-center gap-2">
-        <PalLink pal={row.pal} className="flex items-center gap-2 min-w-0 flex-1">
-          <PalIcon pal={row.pal} size={36} />
-          <PalName pal={row.pal} />
+        <PalLink pal={pal} className="flex items-center gap-2 min-w-0 flex-1">
+          <PalIcon pal={pal} size={36} />
+          <PalName pal={pal} />
+          <GenderMark gender={copy.g === "m" ? "MALE" : "FEMALE"} />
           {badge && (
             <span className="shrink-0 text-[11px] font-semibold text-accent bg-accent-soft rounded-full px-2 py-0.5">
               {badge}
             </span>
           )}
         </PalLink>
-        <GenderToggle
-          value={row.gender}
-          onChange={(gender) => onChange({ gender })}
-          label={`${row.pal.name} gender`}
-        />
         <button
-          onClick={onRemove}
-          aria-label={`Remove ${row.pal.name}`}
-          className="pressable w-9 h-9 shrink-0 flex items-center justify-center rounded-full text-ink-muted"
+          onClick={onEdit}
+          className="pressable shrink-0 text-xs font-semibold text-accent border border-line rounded-full px-2.5 py-1"
         >
-          <CrossIcon className="w-4 h-4" />
+          Edit
         </button>
+        {onRemove && (
+          <button
+            onClick={onRemove}
+            aria-label={`Remove ${pal.name}`}
+            className="pressable w-9 h-9 shrink-0 flex items-center justify-center rounded-full text-ink-muted"
+          >
+            <CrossIcon className="w-4 h-4" />
+          </button>
+        )}
       </div>
-      <PassiveChips
-        slots={row.passives}
-        onToggle={onTogglePassive}
-        onRemove={onRemovePassive}
-        onAdd={onAddPassive}
-      />
-      {row.passives.length === 0 && (
-        <span className="text-xs text-ink-muted">
-          No passives yet. Add everything this pal carries, then keep the ones you want colored.
-        </span>
-      )}
-      {row.passives.length > 0 && row.passives.every((p) => !p.wanted) && (
-        <span className="text-xs text-ink-muted">
-          Nothing marked to pass on, this pal is ignored.
-        </span>
-      )}
+      <CopyChips copy={copy} desired={desired} />
       {note && <p className="text-xs text-ink-muted">{note}</p>}
     </div>
   );
 }
 
-/** Bottom-sheet picker for a passive skill, with an optional unnamed slot. */
-function PassivePicker({
-  open,
-  taken,
-  allowUnnamed,
-  onClose,
-  onPick,
-}: {
-  open: boolean;
-  /** passives already on the pal, to keep one skill from being added twice */
-  taken: string[];
-  allowUnnamed: boolean;
-  onClose: () => void;
-  onPick: (name: string | null) => void;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const [query, setQuery] = useState("");
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      setQuery("");
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
-
-  const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const pool = PASSIVES.filter((p) => !taken.includes(p.name));
-    if (!q) return pool;
-    const starts = pool.filter((p) => p.name.toLowerCase().startsWith(q));
-    const contains = pool.filter(
-      (p) => !p.name.toLowerCase().startsWith(q) && p.name.toLowerCase().includes(q)
-    );
-    return [...starts, ...contains];
-  }, [query, taken]);
-
-  return (
-    <dialog
-      ref={ref}
-      onClose={onClose}
-      onClick={(e) => {
-        if (e.target === ref.current) onClose(); // backdrop tap
-      }}
-      className="m-0 mt-auto mx-auto w-full max-w-md h-[85dvh] max-h-[85dvh] rounded-t-(--radius-sheet) bg-surface-2 text-ink shadow-(--shadow-float) backdrop:bg-transparent flex-col"
-      style={{ display: open ? "flex" : "none" }}
-    >
-      <div className="p-4 pb-2 border-b border-line">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xl font-semibold">Passive skill</h2>
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            className="pressable w-11 h-11 -mr-2 flex items-center justify-center rounded-full text-ink-muted"
-          >
-            <CrossIcon className="w-5 h-5" />
-          </button>
-        </div>
-        <SearchInput autoFocus value={query} onChange={setQuery} fieldClassName="bg-bg" />
-      </div>
-      <ul className="flex-1 overflow-y-auto overscroll-contain p-2">
-        {allowUnnamed && (
-          <li>
-            <button
-              onClick={() => {
-                onPick(null);
-                onClose();
-              }}
-              className="pressable w-full flex flex-col items-start px-3 py-2 min-h-[52px] rounded-(--radius-row) text-left hover:bg-bg"
-            >
-              <span className="font-medium">Unnamed trait</span>
-              <span className="text-xs text-ink-muted">
-                Reserve a slot without naming the skill.
-              </span>
-            </button>
-          </li>
-        )}
-        {results.length === 0 && (
-          <li className="p-6 text-center text-ink-muted">
-            No passive matches &ldquo;{query}&rdquo;. Check the spelling.
-          </li>
-        )}
-        {results.map((p) => (
-          <li key={p.internal}>
-            <button
-              onClick={() => {
-                onPick(p.name);
-                onClose();
-              }}
-              className="pressable w-full flex items-center gap-2 px-3 py-2 min-h-[48px] rounded-(--radius-row) text-left hover:bg-bg"
-            >
-              <span className="truncate font-medium">{p.name}</span>
-              <span className="ml-auto">
-                <RankBadge rank={p.rank} />
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </dialog>
-  );
-}
-
-/** Chips for the traits behind `bits`: named skills by name, blanks summed. */
-function TraitChips({ bits, traitKeys }: { bits: number; traitKeys: (string | null)[] }) {
-  const names: string[] = [];
-  let blanks = 0;
-  traitKeys.forEach((k, i) => {
-    if (!(bits & (1 << i))) return;
-    if (k !== null) names.push(traitLabel(k));
-    else blanks++;
-  });
+/** Chips for the traits behind `bits`. */
+function TraitChips({ bits, traitKeys }: { bits: number; traitKeys: string[] }) {
   return (
     <>
-      {names.map((n) => (
-        <span
-          key={n}
-          className="shrink-0 max-w-full truncate text-[11px] font-semibold text-accent bg-accent-soft rounded-full px-2 py-0.5"
-        >
-          {n}
-        </span>
-      ))}
-      {blanks > 0 && (
-        <span className="tnum shrink-0 text-[11px] font-semibold text-accent bg-accent-soft rounded-full px-2 py-0.5">
-          {blanks} {blanks === 1 ? "trait" : "traits"}
-        </span>
+      {traitKeys.map((k, i) =>
+        bits & (1 << i) ? (
+          <span
+            key={k}
+            className="shrink-0 max-w-full truncate text-[11px] font-semibold text-accent bg-accent-soft rounded-full px-2 py-0.5"
+          >
+            {traitLabel(k)}
+          </span>
+        ) : null
       )}
     </>
   );
@@ -758,24 +620,26 @@ function TraitChips({ bits, traitKeys }: { bits: number; traitKeys: (string | nu
 function ParentCell({
   parent,
   traitKeys,
-  onPartnerExtras,
-  onRemovePartnerExtra,
+  onEdit,
 }: {
   parent: TraitParent;
-  traitKeys: (string | null)[];
-  onPartnerExtras?: (internal: string) => void;
-  onRemovePartnerExtra?: (internal: string, name: string) => void;
+  traitKeys: string[];
+  onEdit?: () => void;
 }) {
   const pal = PALS[parent.species];
+  const assumed = parent.junk.filter((j) => j === null).length;
+  const junkNames = parent.junk.filter((j): j is string => j !== null);
   const source =
     parent.kind === "holder"
       ? "your carrier"
       : parent.kind === "bred"
         ? "bred above"
         : parent.owned
-          ? "from your box"
+          ? assumed > 0
+            ? "yours, passives not entered"
+            : "from your box"
           : "bred above";
-  const isPartner = parent.kind === "partner";
+  const editable = onEdit && parent.kind !== "bred" && parent.owned;
   return (
     <div className="flex items-start gap-1.5 min-w-0 flex-1">
       <PalLink pal={pal} className="shrink-0">
@@ -786,36 +650,31 @@ function ParentCell({
           <span className="truncate font-medium text-sm">{pal.name}</span>
           {parent.gender && <GenderMark gender={parent.gender} />}
         </PalLink>
-        <span className="text-xs text-ink-muted truncate">{source}</span>
-        {(parent.traits > 0 || parent.junk.length > 0 || isPartner) && (
+        {editable ? (
+          <button
+            onClick={onEdit}
+            className="pressable text-xs text-accent font-semibold truncate text-left"
+          >
+            {source} · edit
+          </button>
+        ) : (
+          <span className="text-xs text-ink-muted truncate">{source}</span>
+        )}
+        {(parent.traits > 0 || parent.junk.length > 0) && (
           <span className="flex flex-wrap items-center gap-1">
             {parent.traits > 0 && <TraitChips bits={parent.traitBits} traitKeys={traitKeys} />}
-            {parent.junk.map((j, i) =>
-              isPartner && j !== null && onRemovePartnerExtra ? (
-                <button
-                  key={`junk-${j}-${i}`}
-                  onClick={() => onRemovePartnerExtra(pal.internal, j)}
-                  aria-label={`Remove ${j} from ${pal.name}`}
-                  className="pressable shrink-0 max-w-full truncate text-[11px] font-semibold text-ink-muted bg-bg border border-line rounded-full px-2 py-0.5"
-                >
-                  {j} ×
-                </button>
-              ) : (
-                <span
-                  key={`junk-${j ?? "extra"}-${i}`}
-                  className="shrink-0 max-w-full truncate text-[11px] font-semibold text-ink-muted bg-bg border border-line rounded-full px-2 py-0.5"
-                >
-                  {j ?? "extra"}
-                </span>
-              )
-            )}
-            {isPartner && onPartnerExtras && parent.junk.length < 4 && (
-              <button
-                onClick={() => onPartnerExtras(pal.internal)}
-                className="pressable shrink-0 text-[11px] font-semibold text-ink-muted border border-dashed border-line rounded-full px-2 py-0.5"
+            {junkNames.map((j, i) => (
+              <span
+                key={`junk-${j}-${i}`}
+                className="shrink-0 max-w-full truncate text-[11px] font-semibold text-ink-muted bg-bg border border-line rounded-full px-2 py-0.5"
               >
-                + extras
-              </button>
+                {traitLabel(j)}
+              </span>
+            ))}
+            {assumed > 0 && (
+              <span className="tnum shrink-0 text-[11px] font-semibold text-ink-muted bg-bg border border-line rounded-full px-2 py-0.5">
+                {assumed} assumed {assumed === 1 ? "extra" : "extras"}
+              </span>
             )}
           </span>
         )}
@@ -830,16 +689,14 @@ function TraitStepCard({
   targetIdx,
   traitKeys,
   onHatched,
-  onPartnerExtras,
-  onRemovePartnerExtra,
+  onEditParent,
 }: {
   step: TraitStep;
   index: number;
   targetIdx: number;
-  traitKeys: (string | null)[];
+  traitKeys: string[];
   onHatched: () => void;
-  onPartnerExtras: (internal: string) => void;
-  onRemovePartnerExtra: (internal: string, name: string) => void;
+  onEditParent: (species: number) => void;
 }) {
   const child = PALS[step.child];
   const pct =
@@ -851,15 +708,13 @@ function TraitStepCard({
         <ParentCell
           parent={step.a}
           traitKeys={traitKeys}
-          onPartnerExtras={onPartnerExtras}
-          onRemovePartnerExtra={onRemovePartnerExtra}
+          onEdit={() => onEditParent(step.a.species)}
         />
         <span className="text-ink-muted shrink-0 self-center">×</span>
         <ParentCell
           parent={step.b}
           traitKeys={traitKeys}
-          onPartnerExtras={onPartnerExtras}
-          onRemovePartnerExtra={onRemovePartnerExtra}
+          onEdit={() => onEditParent(step.b.species)}
         />
       </div>
       <div className="flex items-center gap-2 mt-2 pt-2 border-t border-line">
@@ -882,8 +737,7 @@ function TraitStepCard({
               <TraitChips bits={step.childTraitBits} traitKeys={traitKeys} />
               <span className="tnum text-xs text-ink-muted">
                 {pct}% per egg · ~{fmtEggs(step.eggs)} {step.eggs < 1.05 ? "egg" : "eggs"}
-                {step.junk > 0 &&
-                  ` · ${step.junk} unwanted in the pool`}
+                {step.junk > 0 && ` · ${step.junk} unwanted in the pool`}
               </span>
             </span>
           </span>
@@ -906,10 +760,89 @@ function TraitStepCard({
   );
 }
 
+/** Bottom sheet listing alternative routes, cheapest first. */
+function AltSheet({
+  alts,
+  onPick,
+  onClose,
+}: {
+  alts: Alt[] | null;
+  onPick: (alt: Alt) => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const open = alts !== null;
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    else if (!open && dialog.open) dialog.close();
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      onClose={onClose}
+      onClick={(e) => {
+        if (e.target === ref.current) onClose(); // backdrop tap
+      }}
+      className="m-0 mt-auto mx-auto w-full max-w-md max-h-[85dvh] rounded-t-(--radius-sheet) bg-surface-2 text-ink shadow-(--shadow-float) backdrop:bg-transparent flex-col"
+      style={{ display: open ? "flex" : "none" }}
+    >
+      {alts && (
+        <div className="p-4 flex flex-col gap-3 overflow-y-auto overscroll-contain">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-semibold">Other routes</h2>
+            <button
+              onClick={onClose}
+              aria-label="Close"
+              className="pressable w-11 h-11 -mr-2 flex items-center justify-center rounded-full text-ink-muted"
+            >
+              <CrossIcon className="w-5 h-5" />
+            </button>
+          </div>
+          {alts.length === 0 ? (
+            <p className="text-sm text-ink-muted">
+              No other route to offer: every option starts from the same pals. Add more pals to
+              your box to open up alternatives.
+            </p>
+          ) : (
+            <>
+              <p className="text-sm text-ink-muted">
+                Each option starts from different pals of yours. Picking one sets the current
+                starters aside; you can bring them back anytime.
+              </p>
+              <ol className="flex flex-col gap-1.5">
+                {alts.map((alt, i) => (
+                  <li key={i}>
+                    <button
+                      onClick={() => onPick(alt)}
+                      className="pressable w-full flex items-center gap-1.5 px-3 py-2 min-h-[56px] rounded-(--radius-row) bg-surface border border-line text-sm text-left min-w-0"
+                    >
+                      <PalIcon pal={PALS[alt.a.species]} size={28} />
+                      <span className="truncate shrink">{PALS[alt.a.species].name}</span>
+                      <span className="text-ink-muted shrink-0">×</span>
+                      <PalIcon pal={PALS[alt.b.species]} size={28} />
+                      <span className="truncate shrink">{PALS[alt.b.species].name}</span>
+                      <span className="tnum ml-auto shrink-0 text-xs text-ink-muted">
+                        ~{fmtEggs(alt.totalEggs)} eggs · {alt.stepCount}{" "}
+                        {alt.stepCount === 1 ? "pairing" : "pairings"}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+        </div>
+      )}
+    </dialog>
+  );
+}
+
 /** Bottom sheet for logging what one pairing's keeper actually hatched with. */
 function HatchSheet({
   draft,
-  onToggle,
+  desired,
   onRemoveSlot,
   onAddSlot,
   onGender,
@@ -917,7 +850,7 @@ function HatchSheet({
   onClose,
 }: {
   draft: HatchDraft | null;
-  onToggle: (i: number) => void;
+  desired: readonly string[];
   onRemoveSlot: (i: number) => void;
   onAddSlot: () => void;
   onGender: (g: Gender) => void;
@@ -960,18 +893,18 @@ function HatchSheet({
             <PalName pal={pal} />
           </div>
           <p className="text-sm text-ink-muted">
-            What did the keeper hatch with? Start from the expected set: remove anything missing,
-            add any extras, and keep the passives that should still pass on colored.
+            What did the keeper hatch with? Start from the expected set: remove anything missing
+            and add any extras it picked up.
           </p>
           <PassiveChips
-            slots={draft.slots}
-            onToggle={onToggle}
+            passives={draft.slots}
+            desired={desired}
             onRemove={onRemoveSlot}
             onAdd={onAddSlot}
           />
           <div className="flex items-center gap-3">
             <span className="text-sm text-ink-muted">Hatched gender</span>
-            <GenderToggle value={draft.gender} onChange={onGender} label="hatched gender" />
+            <GenderRadio value={draft.gender} onChange={onGender} label="hatched gender" />
           </div>
           <button
             onClick={onConfirm}
@@ -981,8 +914,7 @@ function HatchSheet({
             Add to the plan
           </button>
           <p className="text-xs text-ink-muted">
-            It joins your carriers as a hatched pal and the rest of the plan recalculates from
-            it.
+            It joins your box as a new copy and the rest of the plan recalculates from it.
           </p>
         </div>
       )}

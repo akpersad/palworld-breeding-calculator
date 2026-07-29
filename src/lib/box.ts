@@ -3,10 +3,12 @@
 import { useSyncExternalStore } from "react";
 import { byInternal, PALS, type Gender } from "./data";
 import { M, F, type GenderMask } from "./planner";
-import { sanitizeBox, type BoxData, type BoxRecord } from "./box-shared";
+import { sanitizeBox, type BoxCopy, type BoxData, type BoxRecord } from "./box-shared";
+import type { OwnedCopy } from "./trait-planner";
 
 /**
- * The user's box: which pals they own, by gender. Keyed by internal name so
+ * The user's box: the pal copies they own, each with a gender and optionally
+ * its full passive list (see box-shared.ts). Keyed by internal name so
  * saved data survives future dataset updates. localStorage is the source of
  * truth and works offline; when the server has a store configured (/api/box),
  * changes also sync across devices, last-write-wins by updatedAt.
@@ -32,7 +34,8 @@ function read(): BoxData {
   if (cache) return cache;
   if (typeof window === "undefined") return {};
   try {
-    cache = JSON.parse(window.localStorage.getItem(KEY) ?? "{}") as BoxData;
+    // sanitize also migrates a stored legacy v1 box ({m,f} flags) to copies
+    cache = sanitizeBox(JSON.parse(window.localStorage.getItem(KEY) ?? "{}"));
   } catch {
     cache = {};
   }
@@ -252,14 +255,58 @@ export function useSessionUser(): string | null {
   );
 }
 
+/** Fresh copy id, unique within the species entry. */
+function nextCopyId(copies: readonly BoxCopy[]): string {
+  let n = copies.length;
+  let id = `c${n}`;
+  while (copies.some((c) => c.id === id)) id = `c${++n}`;
+  return id;
+}
+
+/**
+ * Coarse gender toggle (box list, pal pages): ON adds one uncataloged copy of
+ * that gender, OFF removes every copy of that gender, entered passives and all.
+ */
 export function toggleOwned(internal: string, gender: Gender) {
   const data = read();
-  const cur = data[internal] ?? { m: false, f: false };
-  const next = gender === "MALE" ? { ...cur, m: !cur.m } : { ...cur, f: !cur.f };
+  const g = gender === "MALE" ? "m" : "f";
+  const cur = data[internal] ?? [];
+  const next = cur.some((c) => c.g === g)
+    ? cur.filter((c) => c.g !== g)
+    : [...cur, { id: nextCopyId(cur), g, p: null } as BoxCopy];
   const copy = { ...data };
-  if (!next.m && !next.f) delete copy[internal];
+  if (next.length === 0) delete copy[internal];
   else copy[internal] = next;
   write(copy);
+}
+
+/** Replace one species' copies wholesale (the copy editor's single commit). */
+export function setCopies(internal: string, copies: readonly BoxCopy[]) {
+  const data = read();
+  const copy = { ...data };
+  if (copies.length === 0) delete copy[internal];
+  else copy[internal] = [...copies];
+  write(copy);
+}
+
+/** Add one copy (e.g. a logged hatch) and return its id. */
+export function addCopy(internal: string, gender: Gender, passives: string[] | null): string {
+  const data = read();
+  const cur = data[internal] ?? [];
+  const id = nextCopyId(cur);
+  write({
+    ...data,
+    [internal]: [...cur, { id, g: gender === "MALE" ? "m" : "f", p: passives }],
+  });
+  return id;
+}
+
+/** Which genders an entry covers, for the coarse toggles. */
+export function ownedGenders(copies: readonly BoxCopy[] | undefined): { m: boolean; f: boolean } {
+  return {
+    m: copies?.some((c) => c.g === "m") ?? false,
+    f: copies?.some((c) => c.g === "f") ?? false,
+  };
 }
 
 export function clearBox() {
@@ -283,11 +330,30 @@ export function exportBox(): string {
 /** Box as an idx → GenderMask map, the shape the planner and Find tab consume. */
 export function toOwnedMap(data: BoxData): Map<number, GenderMask> {
   const map = new Map<number, GenderMask>();
-  for (const [internal, v] of Object.entries(data)) {
+  for (const [internal, copies] of Object.entries(data)) {
     const pal = byInternal.get(internal);
     if (!pal) continue;
-    const mask = ((v.m ? M : 0) | (v.f ? F : 0)) as GenderMask;
-    if (mask) map.set(pal.idx, mask);
+    let mask = 0;
+    for (const c of copies) mask |= c.g === "m" ? M : F;
+    if (mask) map.set(pal.idx, mask as GenderMask);
+  }
+  return map;
+}
+
+/** Box as an idx → copies map, the shape the trait planner consumes. */
+export function toCopiesMap(data: BoxData): Map<number, OwnedCopy[]> {
+  const map = new Map<number, OwnedCopy[]>();
+  for (const [internal, copies] of Object.entries(data)) {
+    const pal = byInternal.get(internal);
+    if (!pal || copies.length === 0) continue;
+    map.set(
+      pal.idx,
+      copies.map((c) => ({
+        id: c.id,
+        gender: c.g === "m" ? "MALE" : "FEMALE",
+        passives: c.p,
+      }))
+    );
   }
   return map;
 }

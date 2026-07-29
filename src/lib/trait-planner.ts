@@ -2,16 +2,28 @@ import { childOf, childrenOf, N, PALS, parentsOf, type Gender } from "./data";
 import { M, F, makePlanner, type GenderMask, type PlanStep } from "./planner";
 
 /**
- * Trait breeding planner: funnel the passive skills of a few specific pals
- * ("holders") into one target species.
+ * Trait breeding planner: funnel desired passive skills, spread across the
+ * copies in the user's box, into one target species.
  *
- * The user marks which of their pals carry passives they want, naming each
- * one or leaving it unnamed. Names only matter for identity: the same named
- * passive on two holders is one trait (one slot on the goal pal), while every
- * unnamed slot is its own trait. Holders can also carry junk: passives the
- * user does NOT want. Junk never rides forward (kept children must hatch
- * clean), but it dilutes the inheritance pool of every pairing the holder
- * joins, so the real odds at those pairings are worse.
+ * The caller declares the DESIRED traits once (passive names, or "#n" for a
+ * trait the user tracks without naming it) and hands over the box as COPIES:
+ * each copy has a gender and either its full passive list or null when the
+ * user hasn't entered it yet. The planner derives the rest:
+ * - a cataloged copy carrying at least one desired passive is a CARRIER
+ *   (a search source); its remaining passives are junk that dilutes the
+ *   inheritance pool of every pairing it joins.
+ * - a copy with no desired passives is a plain-partner candidate; its
+ *   passives are junk at the pairing that uses it. An uncataloged copy
+ *   (passives null) is assumed to carry ASSUMED_PASSIVES ride-alongs, so an
+ *   unentered pal never looks artificially cheaper than a cataloged one.
+ * - per species and gender, the cheapest copy (fewest junk passives, known
+ *   beating assumed on ties) is the one a pairing uses, and the plan reports
+ *   which copy that is (TraitParent.copyId).
+ * Freshly bred partners and intermediate keepers stay modeled as clean: a
+ * keeper is hatched until it carries exactly the desired set and nothing
+ * else. `avoid` removes specific species or copies from the user's side of
+ * the search (sources and partners); breeding chains may still produce an
+ * avoided species fresh.
  *
  * Inheritance model (constants from PalCalc's GameConstants.cs, reverse-
  * engineered by /u/mgxts): the game rolls how many passives to inherit from
@@ -24,19 +36,26 @@ import { M, F, makePlanner, type GenderMask, type PlanStep } from "./planner";
  *   extra on top;
  * - the final child just needs the desired passives present, so any covering
  *   roll counts and extras are welcome.
+ * Desired names never appear as junk: a copy's passive matching a desired
+ * trait counts into its trait bits instead, so junk pools only ever dedupe
+ * against each other (same named ride-along on both parents fills one slot;
+ * every assumed/unnamed ride-along is its own slot).
  *
- * State space: (species, subset of the distinct traits the pal carries), for
+ * State space: (species, subset of the desired traits the pal carries), for
  * pals bred by the plan; these are always junk-free, because intermediate
- * keepers hatch clean. Holders are separate SOURCES, not nodes: a source
- * feeds pairings at cost 0 with its junk taxing the pool, so a clean bred pal
- * at the holder's own (species, traits) remains a distinct, reachable state
- * (that pairing is the "wash" that breeds the junk out). Move kinds:
+ * keepers hatch clean. Carrier copies are separate SOURCES, not nodes: a
+ * source feeds pairings at cost 0 with its junk taxing the pool, so a clean
+ * bred pal at the source's own (species, traits) remains a distinct,
+ * reachable state (that pairing is the "wash" that breeds the junk out).
+ * Move kinds:
  * - carry: a carrier (node or source) breeds with a plain partner to shift
- *   species toward the target. Partners come from the box or are breedable
- *   from it and are assumed passive-free unless the caller annotates them via
- *   partnerJunk; holders do not double as plain partners (their passives
- *   would silently dilute the pool), though a holder whose wanted traits all
- *   fit inside the pairing's trait set may serve as the partner, junk priced.
+ *   species toward the target. Partners come from the box (their chosen
+ *   copy's junk priced, per gender) or are breedable from it (clean);
+ *   sources do not double as plain partners (their desired passives would
+ *   silently pollute the pool), though a source whose desired traits all fit
+ *   inside the pairing's trait set may serve as the partner, junk priced.
+ *   When a species' male and female loads differ (different copies, or one
+ *   gender owned and the other bred), the pairing is priced per gender.
  * - merge: two carriers breed so the child carries both trait sets.
  * Masks only ever grow, so masks are processed in ascending popcount order
  * with a Dijkstra over species inside each mask (carry moves keep the mask).
@@ -46,6 +65,9 @@ import { M, F, makePlanner, type GenderMask, type PlanStep } from "./planner";
  * also priced with the lenient final-child odds and tracked separately, so
  * the route into the goal is chosen by what the final hatch really costs.
  */
+
+/** Ride-along passives assumed on a copy whose passives aren't entered yet. */
+export const ASSUMED_PASSIVES = 2;
 
 /** P(the game rolls to inherit exactly k passives), k = 1..4. */
 const ROLL = [0, 0.4, 0.3, 0.2, 0.1];
@@ -77,22 +99,20 @@ function pKeepFinal(D: number, J: number): number {
   return p;
 }
 
-export interface TraitHolder {
-  species: number;
+/** One copy from the user's box, as the planner sees it. */
+export interface OwnedCopy {
+  /** stable id, unique within its species */
+  id: string;
   gender: Gender;
-  /**
-   * The desirable passives this pal carries (up to 4 entries): the passive's
-   * name for a known skill, or null for an unnamed "trait I'm tracking
-   * myself". Equal names on different holders are the same trait (they merge
-   * to one slot on the goal); every null is its own distinct trait.
-   */
-  traits: (string | null)[];
-  /**
-   * Passives on this pal that should NOT reach the goal. They dilute the
-   * inheritance pool of every pairing this pal joins. Named entries dedupe
-   * across parents; every null is its own distinct passive.
-   */
-  junk?: readonly (string | null)[];
+  /** full passive list when entered; null = not cataloged yet */
+  passives: readonly string[] | null;
+}
+
+export interface PlanOptions {
+  /** species (idx) the user steered away from; excluded as sources/partners */
+  avoidSpecies?: ReadonlySet<number>;
+  /** copies ("<species>:<id>") the user steered away from */
+  avoidCopies?: ReadonlySet<string>;
 }
 
 export interface TraitParent {
@@ -102,13 +122,13 @@ export interface TraitParent {
   /** which traits, as bits into the plan's traitKeys */
   traitBits: number;
   kind: "holder" | "bred" | "partner";
-  /** fixed gender when one is forced (holders; gendered-exception pairs) */
+  /** fixed gender when one is forced (carrier copies; per-gender-priced partners) */
   gender: Gender | null;
-  /** true when the box (or the holder list) supplies it directly */
+  /** true when the box supplies it directly */
   owned: boolean;
-  /** index into the holders passed to planTraits, when kind is "holder" */
-  holder?: number;
-  /** unwanted passives this parent drags into the pairing's pool */
+  /** the box copy this parent is (holder) or should use (partner), when pinned */
+  copyId?: string;
+  /** unwanted passives this parent drags into the pairing's pool (null = assumed unknown) */
   junk: (string | null)[];
 }
 
@@ -134,8 +154,8 @@ export interface TraitStep {
 export type TraitPlan =
   | {
       kind: "plan";
-      /** the distinct traits, index-aligned with the traitBits fields */
-      traitKeys: (string | null)[];
+      /** the distinct desired traits, index-aligned with the traitBits fields */
+      traitKeys: string[];
       /** plain breeding steps that produce partners the box lacks */
       prep: PlanStep[];
       steps: TraitStep[];
@@ -144,6 +164,8 @@ export type TraitPlan =
     }
   | {
       kind: "done";
+      /** the copy that already is the goal, traits and all */
+      copyId: string;
       /** how to get an opposite-gender target for a breeding pair, if wanted */
       pair: { have: GenderMask; steps: PlanStep[] | null };
     }
@@ -174,29 +196,25 @@ function getChildTable(): Uint16Array {
   return t;
 }
 
-/** A parent's unwanted-passive load, normalized: names deduped, nulls counted. */
+/** A parent's unwanted-passive load: names dedupe across parents, nulls never. */
 interface JunkLoad {
   names: string[];
   nulls: number;
 }
 
-function normalizeJunk(
-  list: readonly (string | null)[] | undefined,
-  ownNames: ReadonlySet<string>
-): JunkLoad | null {
-  if (!list || list.length === 0) return null;
-  const names: string[] = [];
-  let nulls = 0;
-  for (const j of list) {
-    if (j === null) nulls++;
-    else if (!ownNames.has(j) && !names.includes(j)) names.push(j);
-  }
-  return names.length === 0 && nulls === 0 ? null : { names, nulls };
-}
+/** Standalone junk slots a load brings, before cross-parent dedupe. */
+const loadSize = (l: JunkLoad | null): number => (l ? l.names.length + l.nulls : 0);
 
-/** A holder as a search source: fixed gender, cost 0, junk taxes its pairings. */
+const sameLoad = (a: JunkLoad | null, b: JunkLoad | null): boolean => {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.nulls !== b.nulls || a.names.length !== b.names.length) return false;
+  return a.names.every((n) => b.names.includes(n));
+};
+
+/** A carrier copy as a search source: fixed gender, cost 0, junk taxes its pairings. */
 interface Source {
-  holder: number;
+  copyId: string;
   species: number;
   bits: number;
   gender: Gender;
@@ -206,7 +224,8 @@ interface Source {
 /**
  * One search layer (a trait mask): per-species costs and back-pointers on
  * flat arrays, so pairing math stays allocation-free. Nodes are always
- * junk-free (kept children hatch clean); holders live outside as sources.
+ * junk-free (kept children hatch clean); carrier copies live outside as
+ * sources.
  *
  * any = expected eggs for one carrier of whatever gender hatches;
  * atM/atF = expected eggs for one carrier of that specific gender;
@@ -285,70 +304,90 @@ function pairUp(
 }
 
 export function planTraits(
-  allHolders: readonly TraitHolder[],
+  desired: readonly string[],
   target: number,
-  owned: ReadonlyMap<number, GenderMask>,
-  partnerJunk?: ReadonlyMap<number, readonly (string | null)[]>
+  copies: ReadonlyMap<number, readonly OwnedCopy[]>,
+  opts?: PlanOptions
 ): TraitPlan {
-  const holderIdx: number[] = [];
-  const holders: TraitHolder[] = [];
-  allHolders.forEach((h, i) => {
-    if (h.traits.length > 0) {
-      holders.push(h);
-      holderIdx.push(i);
-    }
-  });
-  const H = holders.length;
-  // Distinct traits across holders: named passives dedupe (the same skill on
-  // two pals is one slot on the goal), unnamed ones are each their own.
-  const traitKeys = distinctTraitKeys(holders);
+  // Distinct desired traits, in first-seen order. "#n" keys are ordinary
+  // names here: distinct strings are distinct traits.
+  const traitKeys: string[] = [];
+  for (const k of desired) if (k && !traitKeys.includes(k)) traitKeys.push(k);
   const T = traitKeys.length;
   if (T > 4) return { kind: "too-many-traits", total: T };
-  if (H === 0) return { kind: "unreachable", selfOnly: false };
+  if (T === 0) return { kind: "unreachable", selfOnly: false };
   const namedIndex = new Map<string, number>();
-  traitKeys.forEach((k, i) => {
-    if (k !== null) namedIndex.set(k, i);
-  });
-  let blankAt = 0;
-  const holderBits = holders.map((h) => {
-    let bits = 0;
-    for (const t of h.traits) {
-      if (t !== null) bits |= 1 << namedIndex.get(t)!;
-      else {
-        while (traitKeys[blankAt] !== null) blankAt++;
-        bits |= 1 << blankAt++;
-      }
-    }
-    return bits;
-  });
+  traitKeys.forEach((k, i) => namedIndex.set(k, i));
   const CHILD = getChildTable();
   const FULL = (1 << T) - 1;
 
-  const sources: Source[] = holders.map((h, i) => {
-    const ownNames = new Set<string>();
-    for (const t of h.traits) if (t !== null) ownNames.add(t);
-    return {
-      holder: holderIdx[i],
-      species: h.species,
-      bits: holderBits[i],
-      gender: h.gender,
-      junk: normalizeJunk(h.junk, ownNames),
-    };
-  });
+  const junkOf = (list: readonly string[]): JunkLoad | null => {
+    const names = list.filter((p) => !namedIndex.has(p));
+    return names.length ? { names, nulls: 0 } : null;
+  };
+  const ASSUMED_LOAD: JunkLoad = { names: [], nulls: ASSUMED_PASSIVES };
 
-  // Species availability. Trait pairings pick plain partners from the box
-  // only (assumed passive-free unless annotated); breeding CHAINS may lean on
-  // the holders too, since a chain's eggs are plain and their passives moot.
+  // ---------------------------------------------------------------------
+  // Split the box into sources (carriers) and plain-partner candidates, and
+  // pick the cheapest partner copy per species and gender. Ties prefer a
+  // cataloged copy over an assumed one, then the earlier copy, so the choice
+  // is stable.
+  const sources: Source[] = [];
   const boxMask = new Uint8Array(N);
-  for (const [idx, mask] of owned) boxMask[idx] = mask;
-  const chainMask = new Uint8Array(boxMask);
-  for (const h of holders) chainMask[h.species] |= h.gender === "MALE" ? M : F;
+  const chainMask = new Uint8Array(N);
+  const loadM: (JunkLoad | null)[] = new Array<JunkLoad | null>(N).fill(null);
+  const loadF: (JunkLoad | null)[] = new Array<JunkLoad | null>(N).fill(null);
+  const copyM: (string | null)[] = new Array<string | null>(N).fill(null);
+  const copyF: (string | null)[] = new Array<string | null>(N).fill(null);
+  for (const [s, list] of copies) {
+    if (s < 0 || s >= N) continue;
+    if (opts?.avoidSpecies?.has(s)) continue;
+    interface BestPick {
+      eff: number;
+      cat: boolean;
+      load: JunkLoad | null;
+      id: string;
+    }
+    let bestM: BestPick | null = null;
+    let bestF: BestPick | null = null;
+    for (const c of list) {
+      if (opts?.avoidCopies?.has(`${s}:${c.id}`)) continue;
+      const gbit = c.gender === "MALE" ? M : F;
+      chainMask[s] |= gbit;
+      if (c.passives) {
+        let bits = 0;
+        for (const p of c.passives) {
+          const i = namedIndex.get(p);
+          if (i !== undefined) bits |= 1 << i;
+        }
+        if (bits) {
+          sources.push({ copyId: c.id, species: s, bits, gender: c.gender, junk: junkOf(c.passives) });
+          continue;
+        }
+      }
+      boxMask[s] |= gbit;
+      const cat = c.passives !== null;
+      const load = cat ? junkOf(c.passives as readonly string[]) : ASSUMED_LOAD;
+      const eff = loadSize(load);
+      const best: BestPick | null = c.gender === "MALE" ? bestM : bestF;
+      if (!best || eff < best.eff || (eff === best.eff && cat && !best.cat)) {
+        const pick: BestPick = { eff, cat, load, id: c.id };
+        if (c.gender === "MALE") bestM = pick;
+        else bestF = pick;
+      }
+    }
+    loadM[s] = bestM?.load ?? null;
+    copyM[s] = bestM?.id ?? null;
+    loadF[s] = bestF?.load ?? null;
+    copyF[s] = bestF?.id ?? null;
+  }
+  if (sources.length === 0) return { kind: "unreachable", selfOnly: false };
 
-  if (T <= 4) {
-    // The single holder already is the target with every trait. Nothing to
-    // funnel; offer the opposite-gender route so a breeding pair is in reach.
-    const isDone = sources.some((s) => s.bits === FULL && s.species === target);
-    if (isDone) {
+  {
+    // A copy already is the target with every trait. Nothing to funnel;
+    // offer the opposite-gender route so a breeding pair is in reach.
+    const done = sources.find((s) => s.bits === FULL && s.species === target);
+    if (done) {
       const have = (chainMask[target] & (M | F)) as GenderMask;
       let steps: PlanStep[] | null = null;
       if (have !== (M | F)) {
@@ -365,7 +404,7 @@ export function planTraits(
           steps = plan ? plan.steps : null;
         }
       }
-      return { kind: "done", pair: { have, steps } };
+      return { kind: "done", copyId: done.copyId, pair: { have, steps } };
     }
   }
 
@@ -434,35 +473,22 @@ export function planTraits(
   };
 
   // -------------------------------------------------------------------------
-  // Junk bookkeeping. A junk name stops counting once the pairing's own trait
-  // set wants that very skill (the pool slot is desired, not dilution).
-  const EMPTY_NAMES = new Set<string>();
-  const maskNamed: Set<string>[] = Array.from({ length: FULL + 1 }, () => new Set<string>());
-  for (let m = 1; m <= FULL; m++)
-    traitKeys.forEach((k, i) => {
-      if (k !== null && m & (1 << i)) maskNamed[m].add(k);
-    });
-  const partnerLoad: (JunkLoad | null)[] = new Array<JunkLoad | null>(N).fill(null);
-  if (partnerJunk)
-    for (const [s, list] of partnerJunk) {
-      if (s >= 0 && s < N) partnerLoad[s] = normalizeJunk(list, EMPTY_NAMES);
-    }
-
+  // Junk bookkeeping: desired names never appear in a load (they'd be trait
+  // bits instead), so pooling is just cross-parent name dedupe plus nulls.
   const junkScratch = new Set<string>();
-  const junkCount = (mask: number, a: JunkLoad | null, b: JunkLoad | null): number => {
+  const junkCount = (a: JunkLoad | null, b: JunkLoad | null): number => {
     if (!a && !b) return 0;
     const n = (a?.nulls ?? 0) + (b?.nulls ?? 0);
-    const named = maskNamed[mask];
     junkScratch.clear();
-    if (a) for (const nm of a.names) if (!named.has(nm)) junkScratch.add(nm);
-    if (b) for (const nm of b.names) if (!named.has(nm)) junkScratch.add(nm);
+    if (a) for (const nm of a.names) junkScratch.add(nm);
+    if (b) for (const nm of b.names) junkScratch.add(nm);
     return n + junkScratch.size;
   };
 
   // -------------------------------------------------------------------------
-  // Main search. Masks are over the distinct traits, so holders sharing a
-  // named passive land in overlapping layers and the shared trait fills one
-  // pool slot, not two.
+  // Main search. Masks are over the distinct desired traits, so copies
+  // sharing a passive land in overlapping layers and the shared trait fills
+  // one pool slot, not two.
   const popcount = (m: number) => {
     let c = 0;
     while (m) {
@@ -477,7 +503,8 @@ export function planTraits(
 
   // Back-pointer encoding: refs >= HB are sources (HB + source index), refs
   // in [0, HB) are layer nodes (mask * N + species), refs < 0 are plain
-  // partners (-1 - species).
+  // partners: -1 - (species * 3 + g) with g 0 = either gender, 1 = male,
+  // 2 = female (per-gender pricing when a species' loads differ).
   const HB = (FULL + 1) * N;
 
   const sideOfNode = (mask: number, s: number): Side => {
@@ -556,7 +583,7 @@ export function planTraits(
   const mergeSides = (a: Side, b: Side, mask: number) => {
     const L = layers[mask];
     const D = traitCount(mask);
-    const J = junkCount(mask, a.junk, b.junk);
+    const J = junkCount(a.junk, b.junk);
     const pKeep = pKeepExact(D, J);
     const steps = a.steps + b.steps + 1;
     const c = CHILD[a.species * N + b.species];
@@ -581,7 +608,7 @@ export function planTraits(
   };
 
   // Carry edges from one carrier: plain fillers (and, for bred carriers, any
-  // holder whose wanted traits all sit inside the mask, junk priced) shift
+  // source whose desired traits all sit inside the mask, junk priced) shift
   // the species while the mask stays put.
   const carryEdges = (
     car: Side,
@@ -593,6 +620,49 @@ export function planTraits(
     const D = traitCount(mask);
     const stepsA = car.steps + 1;
     const base = car.species * N;
+
+    // One priced pairing attempt of `car` x species `f`, with the partner
+    // side's costs, junk load, and back-ref supplied by the caller (per
+    // gender when the species' loads differ).
+    const attempt = (
+      f: number,
+      bAtM: number,
+      bAtF: number,
+      bFree: number,
+      load: JunkLoad | null,
+      fillB: Uint32Array | null,
+      refB: number
+    ) => {
+      const pm = pMale(f);
+      const J = junkCount(car.junk, load);
+      const pKeep = pKeepExact(D, J);
+      const c = CHILD[base + f];
+      if (c !== NONE) {
+        const isGoal = mask === FULL && c === target;
+        if (!isGoal) {
+          if (settled && settled[c]) return;
+          if (car.bound + 1 / pKeep > L.any[c]) return; // lower bound on any pairing
+        }
+        const pre = pairUp(car.atM, car.atF, car.free, car.pm, bAtM, bAtF, bFree, pm);
+        if (pre === Infinity) return;
+        if (isGoal) tryGoal(pre, J, stepsA, car.ref, refB);
+        if (!settled || !settled[c])
+          relax(L, pKeep, c, pre, stepsA, car.ref, refB, unionFill(car.fill, fillB));
+        return;
+      }
+      for (const r of childrenOf(car.species, f)) {
+        if (!r.requires) continue;
+        const isGoal = mask === FULL && r.child === target;
+        if (!isGoal && settled && settled[r.child]) continue;
+        const aG = r.requires.a === car.species ? r.requires.aGender : r.requires.bGender;
+        const pre = (aG === "MALE" ? car.atM : car.atF) + (aG === "MALE" ? bAtF : bAtM);
+        if (pre === Infinity) continue;
+        if (isGoal) tryGoal(pre, J, stepsA, car.ref, refB);
+        if (!settled || !settled[r.child])
+          relax(L, pKeep, r.child, pre, stepsA, car.ref, refB, unionFill(car.fill, fillB));
+      }
+    };
+
     for (const f of fillers) {
       // Partner costs, marginal against what this carrier's plan already
       // breeds: chains shared with earlier partners price only once. A
@@ -600,73 +670,33 @@ export function planTraits(
       const set = bredSet[f];
       const pm = pMale(f);
       const marg = set ? margSize(set, car.fill) : 0;
+      const bm = boxMask[f];
       let pAtM = Infinity;
       let pAtF = Infinity;
-      if (boxMask[f] & M) pAtM = 0;
+      if (bm & M) pAtM = 0;
       else if (set && pm > 0) pAtM = marg + 1 / pm - 1;
-      if (boxMask[f] & F) pAtF = 0;
+      if (bm & F) pAtF = 0;
       else if (set && pm < 1) pAtF = marg + 1 / (1 - pm) - 1;
-      const pFree = boxMask[f] === 0 && set ? marg : Infinity;
-      const pFill = boxMask[f] === 0 ? set : null;
-      const J = junkCount(mask, car.junk, partnerLoad[f]);
-      const pKeep = pKeepExact(D, J);
-      const c = CHILD[base + f];
-      if (c !== NONE) {
-        const isGoal = mask === FULL && c === target;
-        if (!isGoal) {
-          if (settled && settled[c]) continue;
-          if (car.bound + 1 / pKeep > L.any[c]) continue; // lower bound on any pairing
-        }
-        const pre = pairUp(car.atM, car.atF, car.free, car.pm, pAtM, pAtF, pFree, pm);
-        if (pre === Infinity) continue;
-        if (isGoal) tryGoal(pre, J, stepsA, car.ref, -1 - f);
-        if (!settled || !settled[c])
-          relax(L, pKeep, c, pre, stepsA, car.ref, -1 - f, unionFill(car.fill, pFill));
+      const pFree = bm === 0 && set ? marg : Infinity;
+      const pFill = bm === 0 ? set : null;
+      // The chosen copy's junk applies to the owned gender; a bred pal of the
+      // missing gender hatches clean. When the two loads differ the pairing
+      // is priced per gender (the carrier-hatches-first pathway drops out of
+      // the restricted variants; a negligible overestimate in that corner).
+      const lm = bm & M ? loadM[f] : null;
+      const lf = bm & F ? loadF[f] : null;
+      if (sameLoad(lm, lf)) {
+        attempt(f, pAtM, pAtF, pFree, lm, pFill, -1 - f * 3);
       } else {
-        for (const r of childrenOf(car.species, f)) {
-          if (!r.requires) continue;
-          const isGoal = mask === FULL && r.child === target;
-          if (!isGoal && settled && settled[r.child]) continue;
-          const aG = r.requires.a === car.species ? r.requires.aGender : r.requires.bGender;
-          const pre = (aG === "MALE" ? car.atM : car.atF) + (aG === "MALE" ? pAtF : pAtM);
-          if (pre === Infinity) continue;
-          if (isGoal) tryGoal(pre, J, stepsA, car.ref, -1 - f);
-          if (!settled || !settled[r.child])
-            relax(L, pKeep, r.child, pre, stepsA, car.ref, -1 - f, unionFill(car.fill, pFill));
-        }
+        if (pAtM < Infinity) attempt(f, pAtM, Infinity, Infinity, lm, pFill, -1 - (f * 3 + 1));
+        if (pAtF < Infinity) attempt(f, Infinity, pAtF, Infinity, lf, pFill, -1 - (f * 3 + 2));
       }
     }
     if (!withSourcePartners) return;
     for (let i = 0; i < sourceSides.length; i++) {
       const sp = sourceSides[i];
-      const bits = sources[i].bits;
-      if ((bits | mask) !== mask) continue; // off-mask wanted traits would pollute
-      const J = junkCount(mask, car.junk, sp.junk);
-      const pKeep = pKeepExact(D, J);
-      const c = CHILD[base + sp.species];
-      if (c !== NONE) {
-        const isGoal = mask === FULL && c === target;
-        if (!isGoal) {
-          if (settled && settled[c]) continue;
-          if (car.bound + 1 / pKeep > L.any[c]) continue;
-        }
-        const pre = pairUp(car.atM, car.atF, car.free, car.pm, sp.atM, sp.atF, sp.free, sp.pm);
-        if (pre === Infinity) continue;
-        if (isGoal) tryGoal(pre, J, stepsA, car.ref, sp.ref);
-        if (!settled || !settled[c]) relax(L, pKeep, c, pre, stepsA, car.ref, sp.ref, car.fill);
-      } else {
-        for (const r of childrenOf(car.species, sp.species)) {
-          if (!r.requires) continue;
-          const isGoal = mask === FULL && r.child === target;
-          if (!isGoal && settled && settled[r.child]) continue;
-          const aG = r.requires.a === car.species ? r.requires.aGender : r.requires.bGender;
-          const pre = (aG === "MALE" ? car.atM : car.atF) + (aG === "MALE" ? sp.atF : sp.atM);
-          if (pre === Infinity) continue;
-          if (isGoal) tryGoal(pre, J, stepsA, car.ref, sp.ref);
-          if (!settled || !settled[r.child])
-            relax(L, pKeep, r.child, pre, stepsA, car.ref, sp.ref, car.fill);
-        }
-      }
+      if ((sources[i].bits | mask) !== mask) continue; // off-mask desired traits would pollute
+      attempt(sp.species, sp.atM, sp.atF, Infinity, sp.junk, null, sp.ref);
     }
   };
 
@@ -717,8 +747,8 @@ export function planTraits(
       }
     }
 
-    // merges of two sources (covers the wash: two junky holders pair and the
-    // child hatches clean)
+    // merges of two sources (covers the wash: two junky carriers pair and
+    // the child hatches clean)
     for (let i = 0; i < sources.length; i++) {
       for (let j = i + 1; j < sources.length; j++) {
         if ((sources[i].bits | sources[j].bits) !== mask) continue;
@@ -751,7 +781,7 @@ export function planTraits(
   if (goal.cost === Infinity) {
     const selfOnly =
       parentsOf(target).every((p) => p.a === target && p.b === target) &&
-      !holders.some((h) => h.species === target);
+      !sources.some((s) => s.species === target);
     return { kind: "unreachable", selfOnly };
   }
 
@@ -761,14 +791,14 @@ export function planTraits(
   const steps: TraitStep[] = [];
   const missingPartners = new Set<number>();
 
-  const junkDisplay = (mask: number, load: JunkLoad | null): (string | null)[] => {
+  const junkDisplay = (load: JunkLoad | null): (string | null)[] => {
     if (!load) return [];
-    const out: (string | null)[] = load.names.filter((n) => !maskNamed[mask].has(n));
+    const out: (string | null)[] = [...load.names];
     for (let i = 0; i < load.nulls; i++) out.push(null);
     return out;
   };
 
-  const parentFromRef = (ref: number, mask: number): { p: TraitParent; load: JunkLoad | null } => {
+  const parentFromRef = (ref: number): { p: TraitParent; load: JunkLoad | null } => {
     if (ref >= HB) {
       const src = sources[ref - HB];
       return {
@@ -779,25 +809,52 @@ export function planTraits(
           kind: "holder",
           gender: src.gender,
           owned: true,
-          holder: src.holder,
-          junk: junkDisplay(mask, src.junk),
+          copyId: src.copyId,
+          junk: junkDisplay(src.junk),
         },
         load: src.junk,
       };
     }
     if (ref < 0) {
-      const f = -1 - ref;
+      const enc = -1 - ref;
+      const f = Math.floor(enc / 3);
+      const gc = enc % 3;
+      const load =
+        gc === 1
+          ? loadM[f]
+          : gc === 2
+            ? loadF[f]
+            : boxMask[f] & M
+              ? loadM[f]
+              : boxMask[f] & F
+                ? loadF[f]
+                : null;
+      const owned =
+        gc === 1 ? (boxMask[f] & M) !== 0 : gc === 2 ? (boxMask[f] & F) !== 0 : boxMask[f] !== 0;
+      // Either-gender refs still attribute a copy when only one gender is
+      // owned (gender null = "this copy, or breed the other gender fresh").
+      const copyId =
+        gc === 1
+          ? copyM[f]
+          : gc === 2
+            ? copyF[f]
+            : boxMask[f] === M
+              ? copyM[f]
+              : boxMask[f] === F
+                ? copyF[f]
+                : null;
       return {
         p: {
           species: f,
           traits: 0,
           traitBits: 0,
           kind: "partner",
-          gender: null,
-          owned: boxMask[f] !== 0,
-          junk: junkDisplay(mask, partnerLoad[f]),
+          gender: gc === 1 ? "MALE" : gc === 2 ? "FEMALE" : null,
+          owned,
+          ...(copyId !== null && owned ? { copyId } : {}),
+          junk: junkDisplay(load),
         },
-        load: partnerLoad[f],
+        load,
       };
     }
     const m = Math.floor(ref / N);
@@ -818,11 +875,11 @@ export function planTraits(
 
   const emitNode = (ref: number): void => {
     if (ref < 0) {
-      const f = -1 - ref;
+      const f = Math.floor((-1 - ref) / 3);
       if (boxMask[f] === 0) missingPartners.add(f);
       return;
     }
-    if (ref >= HB) return; // holders come as-is
+    if (ref >= HB) return; // carrier copies come as-is
     const mask = Math.floor(ref / N);
     const species = ref % N;
     const L = layers[mask];
@@ -839,10 +896,10 @@ export function planTraits(
   ): void => {
     emitNode(refA);
     emitNode(refB);
-    const A = parentFromRef(refA, mask);
-    const B = parentFromRef(refB, mask);
+    const A = parentFromRef(refA);
+    const B = parentFromRef(refB);
     const D = traitCount(mask);
-    const J = junkCount(mask, A.load, B.load);
+    const J = junkCount(A.load, B.load);
     const pKeep = final ? pKeepFinal(D, J) : pKeepExact(D, J);
     steps.push({
       a: A.p,
@@ -906,23 +963,4 @@ function orderSteps(steps: PlanStep[], ownedMask: Uint8Array): PlanStep[] {
     }
   }
   return pending.length ? steps : out;
-}
-
-/**
- * The distinct traits across holders, in first-seen order: named passives
- * dedupe by name, unnamed slots are each their own trait. The goal pal needs
- * one passive slot per entry, so more than 4 is unplannable.
- */
-export function distinctTraitKeys(holders: readonly TraitHolder[]): (string | null)[] {
-  const keys: (string | null)[] = [];
-  const seen = new Set<string>();
-  for (const h of holders)
-    for (const t of h.traits) {
-      if (t === null) keys.push(null);
-      else if (!seen.has(t)) {
-        seen.add(t);
-        keys.push(t);
-      }
-    }
-  return keys;
 }
