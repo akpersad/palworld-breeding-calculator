@@ -297,3 +297,9 @@ with approval, 2026-07-26, to launch to the friend group — invite-only
 homegrown auth, per-user boxes, see README "Auth & accounts"; "no analytics"
 lifted with approval, 2026-07-26 — PostHog, usage by friend, see README
 "Analytics").
+
+Shipped outside this roadmap (user-requested, 2026-07-30): the Items tab
+(crafting calculator over scraped item/structure data, batch-exact totals)
+and the Settings tab (user-ordered bottom nav, five of seven tabs shown,
+account-synced) — see README "Tabs" and AGENTS.md "Items tab". The nav now
+scales past the old fixed bar, which unblocks future tabs without crowding.
