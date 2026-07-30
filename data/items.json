@@ -17352,6 +17352,29 @@
    },
    "icon": "PalSphere_Mega.webp"
   },
+  "PalSphere_Tera": {
+   "slug": "Hyper_Sphere",
+   "name": "Hyper Sphere",
+   "desc": "An item that captures Pals when thrown. Enhanced capabilities allow it to capture even more powerful Pals.",
+   "type": "Pal Spheres",
+   "rarity": 1,
+   "recipe": {
+    "yield": 1,
+    "work": 6000,
+    "unlockLevel": 27,
+    "stations": [
+     "Workbench",
+     "Sphere Workbench"
+    ],
+    "materials": {
+     "Pal_crystal_S": 3,
+     "CopperIngot": 3,
+     "Wood": 8,
+     "Stone": 8
+    }
+   },
+   "icon": "PalSphere_Tera.webp"
+  },
   "PalSphere_Ultimate": {
    "slug": "Ultimate_Sphere",
    "name": "Ultimate Sphere",

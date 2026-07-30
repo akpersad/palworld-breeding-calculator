@@ -119,11 +119,18 @@ console.log("fetching paldb item index pages...");
 const palIndex = {}; // code -> { slug, name, iconUrl, rarity }
 const anchor =
   /<a[^>]*data-hover="\?s=Items%2F([^"]+)"[^>]*href="([^"#?]+)">(?:<img[^>]*src="([^"]+)"[^>]*bg_rarity(\d+)"[^>]*\/>)?([^<]*)</g;
+// paldb randomly serves opaque /cache/... hover anchors that omit the item
+// code; collect their slugs so items linked ONLY that way (Hyper Sphere) can
+// be recovered from their own pages below.
+const cacheAnchor =
+  /<a[^>]*data-hover="\/cache\/[^"]*"[^>]*href="([^"#?\/]+)">(?:<img[^>]*src="([^"]+)"[^>]*bg_rarity(\d+)"[^>]*\/>)?([^<]*)</g;
+const cacheOnly = {}; // slug -> { iconUrl, rarity, name }
 for (const page of ITEM_PAGES) {
   // A transient interstitial can serve a page with no anchors; refetch once.
   let matches = [];
+  let html = "";
   for (let attempt = 0; attempt < 2 && matches.length < 30; attempt++) {
-    const html = await get(`https://paldb.cc/en/${page}`);
+    html = await get(`https://paldb.cc/en/${page}`);
     matches = [...html.matchAll(anchor)];
   }
   if (matches.length < 30) throw new Error(`${page}: only ${matches.length} item anchors`);
@@ -137,6 +144,36 @@ for (const page of ITEM_PAGES) {
     }
     const name = decode(m[5]).trim();
     if (name && !e.name) e.name = name;
+  }
+  for (const m of html.matchAll(cacheAnchor)) {
+    const e = (cacheOnly[m[1]] ??= { iconUrl: null, rarity: 0, name: "" });
+    if (m[2] && !e.iconUrl) {
+      e.iconUrl = m[2];
+      e.rarity = +m[3];
+    }
+    const name = decode(m[4]).trim();
+    if (name && !e.name) e.name = name;
+  }
+}
+// Recover cache-only items: their own page's Code stat row has the id.
+{
+  const known = new Set(Object.values(palIndex).map((e) => e.slug));
+  const misses = Object.entries(cacheOnly).filter(([slug]) => !known.has(slug));
+  if (misses.length) {
+    console.log(`recovering ${misses.length} cache-only index entries...`);
+    const failures = await pool(
+      "cache-only",
+      misses.map(([slug, e]) => async () => {
+        const html = await get(`https://paldb.cc/en/${slug}`);
+        const code = html.match(/>Code<\/div>\s*<div>([^<]+)<\/div>/)?.[1]?.trim();
+        if (!code) throw new Error(`${slug}: no Code row`);
+        const icon = html.match(/<meta property="og:image" content="([^"]+)"/)?.[1] ?? e.iconUrl;
+        palIndex[code] ??= { slug, name: e.name, iconUrl: icon, rarity: e.rarity, count: 1 };
+        console.log(`  recovered ${code} <- ${slug}`);
+      })
+    );
+    if (failures.length)
+      console.log(`cache-only recoveries skipped:\n  ${failures.join("\n  ")}`);
   }
 }
 // paldb itself is case-sloppy across pages ("Stone" on most, "stone" in some
