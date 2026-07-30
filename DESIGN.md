@@ -73,8 +73,10 @@ Companion-utility rule: **motion is feedback, not decoration.**
 
 ## Layout & shell
 
-- **Bottom tab bar, 4 tabs:** Breed · Find · Plan · Box. 44–48px targets, safe-area inset padding,
-  `viewport-fit=cover`, `100dvh` never `100vh`, `overscroll-behavior-y: contain`.
+- **Bottom tab bar, 6 slots:** five user-chosen tabs (of Breed · Find · Plan · Traits · Box ·
+  Pals · Items, ordered in Settings; default Breed · Plan · Traits · Box · Items) plus Settings,
+  always last. 44–48px targets, safe-area inset padding, `viewport-fit=cover`, `100dvh` never
+  `100vh`, `overscroll-behavior-y: contain`.
 - Every screen: header (screen name, small), content, primary action in thumb reach.
 - Desktop (rare, secondary): single centered column `max-width: 28rem` — this is a phone app that
   happens to run on desktop; do not stretch it into panes.

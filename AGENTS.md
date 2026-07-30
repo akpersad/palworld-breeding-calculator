@@ -21,6 +21,23 @@ Before touching `src/lib/planner.ts` or `src/lib/plan-cache.ts`, read
 enforces, and gives the verification workflow. Any planner change must pass
 `npx tsx scripts/verify-planner.mts` and `npx tsx scripts/verify-engine.mts`.
 
+# Items tab (crafting calculator)
+
+Item and structure data comes from a two-source scrape,
+`scripts/fetch-items.mjs` (paldb.cc owns codes, icons, and current-patch
+material lists; palworld.kimpton.io supplies batch yields, work, stations,
+and tech levels, which paldb doesn't render). Its checked-in output is
+`data/items.json` + `data/item-icons/`; `scripts/build-items.mjs` (part of
+`npm run data`) compacts that into `src/data/items.json` and `public/items/`.
+Re-scrape only when the game data version changes. The crafting math lives in
+`src/lib/crafting.ts` (per-branch tree + pooled batch-exact totals; header
+comment explains why those differ). Any change to it or to the dataset must
+pass `npx tsx scripts/verify-crafting.mts`.
+
+The bottom nav is user-configurable (Settings tab): `src/lib/settings.ts`
+syncs a per-account record via `/api/settings` (`hatchery:settings:*`,
+covered by the same server-store dev guard as the box).
+
 The Traits tab has its own planner, `src/lib/trait-planner.ts` (design notes
 in its header; inheritance constants sourced from PalCalc). It plans from the
 box's per-copy data (`src/lib/box-shared.ts`: copies with gender + passive

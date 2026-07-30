@@ -32,6 +32,19 @@ every suggestion is gender-aware, because a pair of males breeds nothing.
   flags) still import; each flag becomes one copy with passives not yet entered.
 - **Pals** — the full directory: search, element and work-suitability filters, stat sorting.
   Every pal icon in the app links to its `/pal/[slug]` dossier page.
+- **Items** — crafting calculator. Pick a craftable item or buildable structure plus a
+  quantity; get the material tree (expand/collapse per node) and the pooled raw-material
+  totals. Totals are batch-exact: demand per item is pooled across the whole plan before
+  rounding up to craft batches (one 10-arrow craft covers two branches needing 5 each),
+  which is why a node's per-branch number and the bottom totals can legitimately differ.
+  The pickaxe toggle on any craftable node means "I'll gather this instead of crafting":
+  it stops expanding everywhere in the plan and joins the raw totals. The working plan
+  persists per device. Math and the tree/totals distinction: `src/lib/crafting.ts` header;
+  checks: `scripts/verify-crafting.mts`.
+- **Settings** — always the sixth tab. The bottom nav shows five of the seven tabs above;
+  one ordered list picks which five and their order (rows below the divider are hidden but
+  their screens stay reachable). Default: Breed · Plan · Traits · Box · Items. Synced to
+  the account (`/api/settings`, last-write-wins like the box).
 
 ## Data
 
@@ -43,8 +56,18 @@ standard passive skills for the Traits tab), the server-side dossier/directory d
 copies pal icons to `public/pals/`. When a game patch lands, replace `data/db.json` +
 `data/breeding.json` from a newer PalCalc release and rerun.
 
+Item and structure data (Items tab) comes from `scripts/fetch-items.mjs`, a two-source
+scrape: paldb.cc owns internal codes, icons, and current-patch material lists;
+palworld.kimpton.io supplies what paldb doesn't render (batch yields, work amounts,
+stations, tech levels). Output is committed (`data/items.json` + `data/item-icons/`);
+`npm run data` also compacts it into `src/data/items.json` and `public/items/` via
+`scripts/build-items.mjs`. After a game patch, rerun the scrape too — its join and
+validation steps fail loudly on drift (renamed ids, unresolvable materials, recipe
+cycles). Scrape gotchas are documented in the script header and AGENTS.md.
+
 Engine checks: `npx tsx scripts/verify-engine.mts`. Planner fuzz: `scripts/verify-planner.mts`
-(breeding chains) and `scripts/verify-trait-planner.mts` (trait lineages).
+(breeding chains) and `scripts/verify-trait-planner.mts` (trait lineages). Crafting math and
+dataset: `scripts/verify-crafting.mts`.
 
 ## Auth & accounts
 
@@ -55,10 +78,11 @@ dev); on Vercel: Project → Settings → Environment Variables.
   signs every device out.
 - `INVITE_CODE` — required to create an account on /login; share it with the friend group.
 
-Account records live at `hatchery:user:<name>` (scrypt-hashed passwords) and each account has
-its own box at `hatchery:box:<name>:default`. Session cookies are HMAC-signed usernames, so
-the proxy verifies them without touching Redis. `scripts/migrate-box.mts` copies the
-pre-accounts `hatchery:box` record into an account's box (dry run by default; see its header).
+Account records live at `hatchery:user:<name>` (scrypt-hashed passwords); each account has
+its own box at `hatchery:box:<name>:default` and app settings (tab layout) at
+`hatchery:settings:<name>`. Session cookies are HMAC-signed usernames, so the proxy verifies
+them without touching Redis. `scripts/migrate-box.mts` copies the pre-accounts
+`hatchery:box` record into an account's box (dry run by default; see its header).
 
 ## Analytics
 
@@ -66,7 +90,7 @@ PostHog, armed only when `NEXT_PUBLIC_POSTHOG_KEY` is set at build time (Vercel 
 unset = every hook is a no-op). Events are identified by account username. Besides
 autocapture, the explicit signals: `tab_viewed`, `plan_viewed`, `trait_plan_viewed`,
 `trait_hatch_logged`, `trait_alts_viewed`, `trait_alt_picked`, `trait_reset`,
-`box_copies_saved`.
+`box_copies_saved`, `item_target_picked`, `settings_tabs_changed`.
 Traffic proxies through `/ingest` (rewrites in `next.config.ts`) so content blockers keep it;
 `/ingest` is exempt from the auth gate in `src/proxy.ts`, and must stay that way or the login
 page's own pageviews bounce to /login. Wrappers live in `src/lib/analytics.ts`, boot in
@@ -79,7 +103,7 @@ webdriver/headless browsers, so Playwright runs must mask `navigator.webdriver` 
 ```bash
 npm run dev      # local, no login gate, in-memory store
 npm run build    # production build
-npm run e2e      # auth + sync smoke: signup, toggle, sign out, second account
+npm run e2e      # auth + sync smoke: signup, toggle, sign out, second account, items plan, settings sync
 npm run e2e:traits  # Traits tab drive: staged copy entry, junk odds, alternatives, hatch logging, reset
 vercel           # or push to a git repo linked to Vercel
 ```

@@ -17,6 +17,8 @@ export const userKey = (username: string) => `hatchery:user:${username}`;
 /** Box record: `hatchery:box:<username>:default`. The trailing segment is the
  * box name, reserved for multiple worlds per user (ROADMAP 2.2). */
 export const boxKey = (username: string) => `hatchery:box:${username}:default`;
+/** App settings record (tab layout etc.): `hatchery:settings:<username>`. */
+export const settingsKey = (username: string) => `hatchery:settings:${username}`;
 
 export type UserRecord = { passwordHash: string; createdAt: number };
 

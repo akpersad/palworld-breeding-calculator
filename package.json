@@ -9,7 +9,7 @@
     "lint": "eslint",
     "e2e": "npx tsx scripts/e2e-smoke.mts",
     "e2e:traits": "npx tsx scripts/e2e-traits.mts",
-    "data": "node scripts/build-data.mjs"
+    "data": "node scripts/build-data.mjs && node scripts/build-items.mjs"
   },
   "dependencies": {
     "@upstash/redis": "^1.38.0",
