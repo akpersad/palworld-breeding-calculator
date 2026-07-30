@@ -874,11 +874,7 @@ export function planTraits(
   };
 
   const emitNode = (ref: number): void => {
-    if (ref < 0) {
-      const f = Math.floor((-1 - ref) / 3);
-      if (boxMask[f] === 0) missingPartners.add(f);
-      return;
-    }
+    if (ref < 0) return; // plain partners resolve in emitStep, where genders are known
     if (ref >= HB) return; // carrier copies come as-is
     const mask = Math.floor(ref / N);
     const species = ref % N;
@@ -898,6 +894,22 @@ export function planTraits(
     emitNode(refB);
     const A = parentFromRef(refA);
     const B = parentFromRef(refB);
+    // An either-gender partner still breeds fresh when the other side's
+    // fixed gender forces the one the box lacks (only a clean single-gender
+    // copy prices either-gender; junky loads split per gender upstream).
+    const forceFresh = (p: TraitParent, other: TraitParent): void => {
+      if (p.kind !== "partner" || p.gender !== null || other.gender === null) return;
+      const need: Gender = other.gender === "MALE" ? "FEMALE" : "MALE";
+      if (boxMask[p.species] & (need === "MALE" ? M : F)) return;
+      p.gender = need;
+      p.owned = false;
+      delete p.copyId;
+    };
+    forceFresh(A.p, B.p);
+    forceFresh(B.p, A.p);
+    // a partner the box can't supply in the needed gender gets bred in prep
+    for (const side of [A.p, B.p])
+      if (side.kind === "partner" && !side.owned) missingPartners.add(side.species);
     const D = traitCount(mask);
     const J = junkCount(A.load, B.load);
     const pKeep = final ? pKeepFinal(D, J) : pKeepExact(D, J);
@@ -918,10 +930,19 @@ export function planTraits(
 
   let prep: PlanStep[] = [];
   if (missingPartners.size > 0) {
-    const plan = makePlanner(maskToMap(chainMask), "steps");
+    const ownedPrime = maskToMap(chainMask);
+    const plan = makePlanner(ownedPrime, "steps");
     const seen = new Set<number>();
     for (const f of missingPartners) {
-      const p = plan(f);
+      let p = plan(f);
+      if (p && p.steps.length === 0) {
+        // f is owned, just not in the gender the pairing needs; the planner
+        // calls any owned species done, so re-plan without the owned entry
+        // to surface the chain that breeds it fresh.
+        const without = new Map(ownedPrime);
+        without.delete(f);
+        p = makePlanner(without, "steps")(f);
+      }
       if (!p) continue; // priced as breedable, so this should not happen
       for (const st of p.steps) {
         if (seen.has(st.child)) continue;

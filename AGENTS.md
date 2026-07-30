@@ -22,8 +22,12 @@ enforces, and gives the verification workflow. Any planner change must pass
 `npx tsx scripts/verify-planner.mts` and `npx tsx scripts/verify-engine.mts`.
 
 The Traits tab has its own planner, `src/lib/trait-planner.ts` (design notes
-in its header; inheritance constants sourced from PalCalc). Any change to it
-must pass `npx tsx scripts/verify-trait-planner.mts`. The tab's UI flow
-(passive entry, hatch checkpoints, persistence) has an end-to-end drive in
+in its header; inheritance constants sourced from PalCalc). It plans from the
+box's per-copy data (`src/lib/box-shared.ts`: copies with gender + passive
+list, `p: null` = not entered yet): desired traits go in, carriers and the
+cheapest partner copies come out derived. Any change to it must pass
+`npx tsx scripts/verify-trait-planner.mts`. The tab's UI flow (staged copy
+entry via `src/components/CopySheet.tsx`, replanning only on Save,
+alternatives, hatch checkpoints, persistence) has an end-to-end drive in
 `scripts/e2e-traits.mts` (`npm run e2e:traits`; forces `BOX_STORE=memory`
 like the smoke, so it is safe to run).

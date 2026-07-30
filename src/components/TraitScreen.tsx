@@ -446,7 +446,7 @@ export function TraitScreen() {
                 targetIdx={target.idx}
                 traitKeys={result.traitKeys}
                 onHatched={() => openHatch(st, result.traitKeys)}
-                onEditParent={(species) => setEditPal(PALS[species])}
+                onEditPal={(species) => setEditPal(PALS[species])}
               />
             ))}
           </ol>
@@ -457,13 +457,15 @@ export function TraitScreen() {
             </p>
             <p>
               Odds count every passive on the copies you&apos;ve entered, and pals without
-              passives entered are assumed to carry 2 ride-alongs. Tap a parent to enter what
-              your copies really carry; the plan picks the most efficient one.
+              passives entered are assumed to carry 2 ride-alongs. Tap edit on any pal in the
+              plan, even one it breeds along the way, to note what you really have; the plan
+              picks the most efficient copies.
             </p>
             <p>
-              After each hatch, tap &ldquo;Hatched it&rdquo; on that pairing and log what you got.
-              It joins your box and the rest of the plan recalculates from your real pal. The egg
-              total also allows for re-hatching when a pairing needs a specific gender.
+              After each hatch, tap &ldquo;Hatched it&rdquo; on that pairing and log what you
+              got, extra passives and all. Close enough still moves the plan forward: it joins
+              your box and the rest of the plan recalculates from your real pal. The egg total
+              also allows for re-hatching when a pairing needs a specific gender.
             </p>
           </div>
         </div>
@@ -639,7 +641,10 @@ function ParentCell({
             ? "yours, passives not entered"
             : "from your box"
           : "bred above";
-  const editable = onEdit && parent.kind !== "bred" && parent.owned;
+  // every parent is editable: even a "bred above" pal can be noted in the
+  // box once it exists for real (extra passives included), and the plan
+  // recalculates from what you actually have
+  const editable = onEdit !== undefined;
   return (
     <div className="flex items-start gap-1.5 min-w-0 flex-1">
       <PalLink pal={pal} className="shrink-0">
@@ -689,14 +694,14 @@ function TraitStepCard({
   targetIdx,
   traitKeys,
   onHatched,
-  onEditParent,
+  onEditPal,
 }: {
   step: TraitStep;
   index: number;
   targetIdx: number;
   traitKeys: string[];
   onHatched: () => void;
-  onEditParent: (species: number) => void;
+  onEditPal: (species: number) => void;
 }) {
   const child = PALS[step.child];
   const pct =
@@ -708,13 +713,13 @@ function TraitStepCard({
         <ParentCell
           parent={step.a}
           traitKeys={traitKeys}
-          onEdit={() => onEditParent(step.a.species)}
+          onEdit={() => onEditPal(step.a.species)}
         />
         <span className="text-ink-muted shrink-0 self-center">×</span>
         <ParentCell
           parent={step.b}
           traitKeys={traitKeys}
-          onEdit={() => onEditParent(step.b.species)}
+          onEdit={() => onEditPal(step.b.species)}
         />
       </div>
       <div className="flex items-center gap-2 mt-2 pt-2 border-t border-line">
@@ -729,19 +734,29 @@ function TraitStepCard({
         >
           <path d="M12 5v14m0 0-5-5m5 5 5-5" />
         </svg>
-        <PalLink pal={child} className="flex items-center gap-2 min-w-0 flex-1">
+        <PalLink pal={child} className="shrink-0">
           <PalIcon pal={child} size={36} />
-          <span className="min-w-0 flex flex-col gap-0.5">
-            <PalName pal={child} />
-            <span className="flex flex-wrap items-center gap-1">
-              <TraitChips bits={step.childTraitBits} traitKeys={traitKeys} />
-              <span className="tnum text-xs text-ink-muted">
-                {pct}% per egg · ~{fmtEggs(step.eggs)} {step.eggs < 1.05 ? "egg" : "eggs"}
-                {step.junk > 0 && ` · ${step.junk} unwanted in the pool`}
-              </span>
+        </PalLink>
+        <span className="min-w-0 flex-1 flex flex-col gap-0.5">
+          <span className="flex items-center gap-2 min-w-0">
+            <PalLink pal={child} className="min-w-0">
+              <PalName pal={child} />
+            </PalLink>
+            <button
+              onClick={() => onEditPal(step.child)}
+              className="pressable shrink-0 text-xs font-semibold text-accent"
+            >
+              edit
+            </button>
+          </span>
+          <span className="flex flex-wrap items-center gap-1">
+            <TraitChips bits={step.childTraitBits} traitKeys={traitKeys} />
+            <span className="tnum text-xs text-ink-muted">
+              {pct}% per egg · ~{fmtEggs(step.eggs)} {step.eggs < 1.05 ? "egg" : "eggs"}
+              {step.junk > 0 && ` · ${step.junk} unwanted in the pool`}
             </span>
           </span>
-        </PalLink>
+        </span>
         <span className="ml-auto shrink-0 flex items-center gap-1.5">
           {step.child === targetIdx && step.final && (
             <span className="text-xs font-semibold text-accent bg-accent-soft rounded-full px-2.5 py-1">

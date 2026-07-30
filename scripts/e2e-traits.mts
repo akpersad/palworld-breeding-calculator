@@ -139,6 +139,14 @@ try {
   await page.getByText("40% per egg", { exact: false }).waitFor();
   console.log("ok: mid-edit passives don't replan; cancel discards them");
 
+  // The child ("Hatched it") line is editable too: the copy sheet opens for
+  // the child species so an almost-right hatch can be noted directly.
+  await page.getByRole("button", { name: "edit", exact: true }).click();
+  await page.getByText("You don't own any right now.").waitFor();
+  await page.locator("dialog[open]").last().getByRole("button", { name: "Close" }).click();
+  await page.getByText("40% per egg", { exact: false }).waitFor();
+  console.log("ok: the pairing's child line opens the copy editor");
+
   // Other routes: with only these two carriers there is nothing to swap to.
   await page.getByRole("button", { name: "Other routes" }).click();
   await page.getByText("No other route to offer", { exact: false }).waitFor();
