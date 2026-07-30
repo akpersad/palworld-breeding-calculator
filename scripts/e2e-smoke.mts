@@ -158,6 +158,37 @@ try {
   }
   console.log("ok: second account starts with an empty box");
 
+  // 9. Items tab: plan an Ancient Furnace, tree + raw totals render.
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByText("Items").click();
+  await page.getByRole("button", { name: /Choose an item or structure/ }).click();
+  await page.getByRole("searchbox", { name: "Search items and structures" }).fill("Ancient Furnace");
+  await page.getByRole("button", { name: /^Ancient Furnace/ }).click();
+  await page.getByText("Raw materials").waitFor();
+  console.log("ok: items tab plans a structure");
+
+  // 10. Gather override: mark an intermediate as gathered, it leaves the tree.
+  const gatherBtn = page.getByRole("button", { name: /^Gather / }).first();
+  const gatherLabel = (await gatherBtn.getAttribute("aria-label"))!;
+  await gatherBtn.click();
+  await page.getByText("gathering").first().waitFor();
+  console.log(`ok: gather override applies (${gatherLabel})`);
+
+  // 11. Settings: swap the first two tabs; the nav reorders and the change
+  // survives a local wipe (pulled back from the account record).
+  await nav.getByText("Settings").click();
+  const moveDown = page.getByRole("button", { name: /^Move .* down$/ }).first();
+  const firstTab = (await moveDown.getAttribute("aria-label"))!.replace(/^Move | down$/g, "");
+  await moveDown.click();
+  const navLabels = () => nav.locator("button").allTextContents();
+  if ((await navLabels())[1] !== firstTab) fail("nav did not reorder");
+  await page.waitForTimeout(2500); // let the debounced settings push flush
+  await page.evaluate(() => window.localStorage.clear());
+  await page.reload();
+  await page.waitForTimeout(1500); // let the pull land
+  if ((await navLabels())[1] !== firstTab) fail("tab order did not sync back");
+  console.log("ok: settings reorder syncs to the account");
+
   await browser.close();
   console.log("\nsmoke passed");
 } finally {

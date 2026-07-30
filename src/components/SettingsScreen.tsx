@@ -1,0 +1,118 @@
+"use client";
+
+import { track } from "@/lib/analytics";
+import { useSettings, setTabOrder } from "@/lib/settings";
+import { DEFAULT_TABS, NAV_SLOTS, type TabId } from "@/lib/settings-shared";
+import { TAB_META } from "./tab-meta";
+
+/**
+ * Settings tab. One list orders every selectable tab; the first NAV_SLOTS
+ * are the bottom nav, everything below the divider is hidden. Moving a row
+ * across the divider is how tabs get shown or hidden, so the count of
+ * visible tabs can never drift from the five slots the nav has.
+ */
+
+function Arrow({ dir }: { dir: "up" | "down" }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="w-4.5 h-4.5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {dir === "up" ? <path d="m6 14 6-6 6 6" /> : <path d="m6 10 6 6 6-6" />}
+    </svg>
+  );
+}
+
+export function SettingsScreen() {
+  const { tabs } = useSettings();
+
+  const move = (from: number, delta: -1 | 1) => {
+    const to = from + delta;
+    if (to < 0 || to >= tabs.length) return;
+    const next = [...tabs];
+    [next[from], next[to]] = [next[to], next[from]];
+    setTabOrder(next);
+    track("settings_tabs_changed", { tabs: next.slice(0, NAV_SLOTS).join(",") });
+  };
+
+  const isDefault = tabs.join() === DEFAULT_TABS.join();
+
+  const row = (id: TabId, i: number) => {
+    const meta = TAB_META[id];
+    return (
+      <li key={id} className="flex items-center gap-3 px-3 py-2 min-h-[56px] not-first:border-t not-first:border-line">
+        <svg
+          viewBox="0 0 24 24"
+          className={`w-6 h-6 shrink-0 ${i < NAV_SLOTS ? "text-accent" : "text-ink-muted"}`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          {meta.icon}
+        </svg>
+        <span className={`flex-1 font-medium ${i < NAV_SLOTS ? "" : "text-ink-muted"}`}>
+          {meta.label}
+        </span>
+        <button
+          onClick={() => move(i, -1)}
+          disabled={i === 0}
+          aria-label={`Move ${meta.label} up`}
+          className="pressable w-11 h-11 flex items-center justify-center rounded-full text-ink-muted disabled:opacity-30"
+        >
+          <Arrow dir="up" />
+        </button>
+        <button
+          onClick={() => move(i, 1)}
+          disabled={i === tabs.length - 1}
+          aria-label={`Move ${meta.label} down`}
+          className="pressable w-11 h-11 flex items-center justify-center rounded-full text-ink-muted disabled:opacity-30"
+        >
+          <Arrow dir="down" />
+        </button>
+      </li>
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <section>
+        <h2 className="text-xl font-semibold mb-1">Bottom navigation</h2>
+        <p className="text-sm text-ink-muted mb-3">
+          The first {NAV_SLOTS} tabs show in the bottom bar, in this order. Settings always keeps
+          the last spot. Synced to your account.
+        </p>
+        <ul className="rounded-(--radius-card) bg-surface border border-line">
+          {tabs.slice(0, NAV_SLOTS).map((id, i) => row(id, i))}
+          <li
+            aria-hidden
+            className="px-3 py-1.5 border-t border-line bg-bg text-xs font-semibold uppercase tracking-wide text-ink-muted"
+          >
+            Hidden
+          </li>
+          {tabs.slice(NAV_SLOTS).map((id, i) => row(id, NAV_SLOTS + i))}
+        </ul>
+        {tabs.length <= NAV_SLOTS && (
+          <p className="text-sm text-ink-muted mt-2">Every tab is shown.</p>
+        )}
+        {!isDefault && (
+          <button
+            onClick={() => {
+              setTabOrder([...DEFAULT_TABS]);
+              track("settings_tabs_changed", { tabs: "default" });
+            }}
+            className="pressable mt-3 px-4 h-11 rounded-full border border-line text-sm font-medium"
+          >
+            Reset to default
+          </button>
+        )}
+      </section>
+    </div>
+  );
+}

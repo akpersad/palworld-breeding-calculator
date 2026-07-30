@@ -106,12 +106,14 @@ export function SearchInput({
   autoFocus = false,
   className = "",
   fieldClassName = "bg-surface",
+  placeholder = "Search pals",
 }: {
   value: string;
   onChange: (value: string) => void;
   autoFocus?: boolean;
   className?: string;
   fieldClassName?: string;
+  placeholder?: string;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   return (
@@ -122,8 +124,8 @@ export function SearchInput({
         autoFocus={autoFocus}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="Search pals"
-        aria-label="Search pals"
+        placeholder={placeholder}
+        aria-label={placeholder}
         className={`w-full h-11 pl-3 pr-10 rounded-(--radius-row) border border-line placeholder:text-ink-muted [&::-webkit-search-cancel-button]:hidden ${fieldClassName}`}
       />
       {value && (
