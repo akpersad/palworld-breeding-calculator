@@ -295,6 +295,15 @@ re-sign up; their box survives). The session-cookie mechanism stays; /login,
 signup → toggle → sync → sign out → second account, against the in-memory
 store) on every push. The pieces all exist; this is just the workflow file.
 
+**Shipped (2026-07-31):** `.github/workflows/ci.yml`, two parallel jobs on
+push-to-main and PRs. `checks`: lint, `next build` (typechecks), then all
+four verify harnesses (engine, crafting, trait-planner, planner fuzz last
+as the long pole). `e2e`: Playwright chromium, both drives (`npm run e2e`,
+`npm run e2e:traits`). No secrets: the e2e scripts self-spawn dev servers
+with `BOX_STORE=memory` and test-only auth env, and `.env*` is gitignored,
+so CI cannot reach production Redis. `tsx` pinned as a devDependency so
+runs are reproducible.
+
 ---
 
 ## 4. Data pipeline & patch upkeep

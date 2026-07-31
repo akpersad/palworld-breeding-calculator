@@ -1,0 +1,49 @@
+# CI: lint + build (typechecks) + the four verify harnesses, and the two
+# Playwright e2e drives in a parallel job. No secrets anywhere: the e2e
+# scripts spawn their own dev server with BOX_STORE=memory and test-only
+# AUTH_SECRET/INVITE_CODE baked in, and .env* is gitignored, so CI can
+# never reach production Redis (see AGENTS.md).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npx tsx scripts/verify-engine.mts
+      - run: npx tsx scripts/verify-crafting.mts
+      - run: npx tsx scripts/verify-trait-planner.mts
+      # The planner fuzz is the long pole (~2 min locally); keep it last so
+      # the fast checks fail first.
+      - run: npx tsx scripts/verify-planner.mts
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - run: npm run e2e:traits
