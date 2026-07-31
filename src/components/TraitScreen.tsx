@@ -321,7 +321,7 @@ export function TraitScreen() {
             </button>
             <span className="text-xs text-ink-muted">
               {specialCake
-                ? "Each pairing bakes whichever cake gives better odds."
+                ? "Each pairing names its fastest cake. Vegetable Cakes hatch 2 eggs per bake."
                 : "Turn on if you can craft them (tech 74)."}
             </span>
           </div>
@@ -496,6 +496,13 @@ export function TraitScreen() {
               your box and the rest of the plan recalculates from your real pal. The egg total
               also allows for re-hatching when a pairing needs a specific gender.
             </p>
+            {specialCake && (
+              <p>
+                Cake picks compare waiting time: a Special Cake is only suggested where its
+                odds more than double the plain odds. Vegetable Cake pairings take half the
+                waits their egg count suggests, since each bake hatches 2 eggs.
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -786,7 +793,7 @@ function TraitStepCard({
             <span className="tnum text-xs text-ink-muted">
               {showCake && (
                 <span className={step.cake === "special" ? "font-semibold text-accent" : undefined}>
-                  {step.cake === "special" ? "Special Cake" : "Plain Cake"}
+                  {step.cake === "special" ? "Special Cake" : "Vegetable Cake"}
                   {" · "}
                 </span>
               )}

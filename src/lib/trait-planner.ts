@@ -77,8 +77,15 @@ import { M, F, makePlanner, type GenderMask, type PlanStep } from "./planner";
  *   keeper (vs 4% with a plain cake);
  * - a junky pool can never hatch a clean keeper below 4 desired traits (the
  *   forced pick drags junk along), so wash steps still want a plain cake.
- * With `specialCake` enabled each pairing therefore prices at whichever
- * cake is cheaper for that step, and TraitStep.cake reports the winner.
+ *
+ * The Vegetable Cake (tech 47, below Special's 74, so anyone baking Special
+ * has it) changes no odds but yields 2 eggs per bake, halving the waits per
+ * egg. Baking the best cake per step therefore compares WAITS, not eggs: a
+ * Special Cake wins a pairing only when its odds more than double the plain
+ * odds; otherwise Vegetable is faster and far cheaper. With `specialCake`
+ * enabled each pairing prices and labels itself by that rule
+ * (TraitStep.cake: "special" or "vegetable"; "plain" when the toggle is
+ * off), and costs stay in expected eggs of the chosen cake.
  */
 
 /** Ride-along passives assumed on a copy whose passives aren't entered yet. */
@@ -182,8 +189,12 @@ export interface TraitStep {
   pKeep: number;
   /** expected eggs at this pairing for one keeper, gender re-hatches excluded */
   eggs: number;
-  /** the cake that prices this pairing best (always "plain" unless enabled) */
-  cake: "plain" | "special";
+  /**
+   * The cake to bake at this pairing, chosen by waiting time ("plain" when
+   * the toggle is off; Vegetable's 2 eggs per bake beat a Special Cake
+   * unless the special odds more than double the plain odds).
+   */
+  cake: "plain" | "vegetable" | "special";
   final: boolean;
 }
 
@@ -357,14 +368,25 @@ export function planTraits(
   const CHILD = getChildTable();
   const FULL = (1 << T) - 1;
 
-  // With Special Cakes on hand, every pairing bakes whichever cake gives the
-  // better odds for its pool (special wins clean multi-trait hops outright;
-  // plain remains the only way to wash junk out below 4 desired traits).
+  // With Special Cakes on hand, every pairing bakes the wait-optimal cake:
+  // Special only when its odds more than double the plain odds (Vegetable's
+  // 2 eggs per bake cover anything short of that), so costs are expected
+  // eggs of the cake the step actually recommends. The epsilon absorbs
+  // float noise like the 0.4+0.3+0.2+0.1 sum.
   const special = opts?.specialCake === true;
-  const pkExact = (D: number, J: number): number =>
-    special ? Math.max(pKeepExact(D, J), pKeepExactSpecial(D, J)) : pKeepExact(D, J);
-  const pkFinal = (D: number, J: number): number =>
-    special ? Math.max(pKeepFinal(D, J), pKeepFinalSpecial(D, J)) : pKeepFinal(D, J);
+  const specialWins = (plain: number, sp: number): boolean => sp > 2 * plain + 1e-12;
+  const pkExact = (D: number, J: number): number => {
+    const p = pKeepExact(D, J);
+    if (!special) return p;
+    const s = pKeepExactSpecial(D, J);
+    return specialWins(p, s) ? s : p;
+  };
+  const pkFinal = (D: number, J: number): number => {
+    const p = pKeepFinal(D, J);
+    if (!special) return p;
+    const s = pKeepFinalSpecial(D, J);
+    return specialWins(p, s) ? s : p;
+  };
 
   const junkOf = (list: readonly string[]): JunkLoad | null => {
     const names = list.filter((p) => !namedIndex.has(p));
@@ -963,10 +985,8 @@ export function planTraits(
         ? pKeepFinalSpecial(D, J)
         : pKeepExactSpecial(D, J)
       : 0;
-    // ties bake the plain cake (no reason to spend a Special Cake for equal
-    // odds); the epsilon absorbs float noise like the 0.4+0.3+0.2+0.1 sum
-    const useSpecial = pSpecial > pPlain + 1e-12;
-    const pKeep = Math.max(pPlain, pSpecial);
+    const useSpecial = special && specialWins(pPlain, pSpecial);
+    const pKeep = useSpecial ? pSpecial : pPlain;
     steps.push({
       a: A.p,
       b: B.p,
@@ -976,7 +996,7 @@ export function planTraits(
       junk: J,
       pKeep,
       eggs: 1 / pKeep,
-      cake: useSpecial ? "special" : "plain",
+      cake: useSpecial ? "special" : special ? "vegetable" : "plain",
       final,
     });
   };

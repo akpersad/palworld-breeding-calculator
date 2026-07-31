@@ -14,8 +14,10 @@
  * 4. Odds: pKeep matches the inheritance model recomputed independently here
  *    (exact keeper for intermediates, covering roll for the final child),
  *    with the pool diluted by the parents' deduped junk. With specialCake
- *    enabled, pKeep is the better of the plain and Special Cake models and
- *    the step's cake label reports which one won (plain on ties).
+ *    enabled, each step bakes the wait-optimal cake: Special only when its
+ *    odds more than double the plain odds (a Vegetable Cake's 2 eggs per
+ *    bake cover anything short of that), Vegetable otherwise, and pKeep is
+ *    the chosen cake's odds.
  * 5. Odds sanity: pKeep in (0,1], eggs and totals finite and >= 1 per step.
  * 6. Avoids: species/copies passed via `avoid` never appear in the plan.
  * 7. Determinism: same inputs, same plan.
@@ -280,11 +282,12 @@ function validatePlan(
     const wantSpecial = st.final
       ? pFinalSpecial(st.childTraits, J)
       : pExactSpecial(st.childTraits, J);
-    const want = avoid?.specialCake ? Math.max(wantPlain, wantSpecial) : wantPlain;
+    // wait-optimal cake: special only when it more than doubles the plain odds
+    const chooseSpecial = (avoid?.specialCake ?? false) && wantSpecial > 2 * wantPlain + 1e-12;
+    const want = chooseSpecial ? wantSpecial : wantPlain;
     if (Math.abs(st.pKeep - want) > 1e-9)
       return err(`step ${i + 1}: pKeep ${st.pKeep}, expected ${want} (D=${st.childTraits} J=${J})`);
-    const wantCake =
-      avoid?.specialCake && wantSpecial > wantPlain + 1e-12 ? "special" : "plain";
+    const wantCake = chooseSpecial ? "special" : avoid?.specialCake ? "vegetable" : "plain";
     if (st.cake !== wantCake)
       return err(`step ${i + 1}: cake ${st.cake}, expected ${wantCake} (D=${st.childTraits} J=${J})`);
     if (!(st.pKeep > 0 && st.pKeep <= 1)) return err(`step ${i + 1}: pKeep ${st.pKeep}`);
@@ -374,22 +377,40 @@ const teaChild = childOf(lamball, "MALE", chikipi, "FEMALE")!;
 }
 
 {
-  // Special Cake, clean pool: the final covering roll becomes a guarantee
+  // Special Cake toggle, 2 clean traits: a Special Cake would guarantee the
+  // final (100% vs 60%) but that is less than double, so Vegetable's 2 eggs
+  // per bake win the waits and the step keeps the plain odds
   const copies: Copies = new Map([
     [lamball, [copy("a", "MALE", ["#1"])]],
     [chikipi, [copy("b", "FEMALE", ["#2"])]],
   ]);
   const cake: Avoid = { specialCake: true };
   const r = planTraits(["#1", "#2"], teaChild, copies, cake);
-  if (validatePlan("special cake: clean merge", r, ["#1", "#2"], teaChild, copies, cake) && r.kind === "plan") {
-    check("special clean merge is guaranteed", Math.abs(r.steps[0].pKeep - 1) < 1e-9);
-    check("special clean merge bakes a Special Cake", r.steps[0].cake === "special");
+  if (validatePlan("cake toggle: modest special edge", r, ["#1", "#2"], teaChild, copies, cake) && r.kind === "plan") {
+    check("sub-2x special edge keeps plain odds", Math.abs(r.steps[0].pKeep - 0.6) < 1e-9);
+    check("sub-2x special edge bakes Vegetable", r.steps[0].cake === "vegetable");
   }
 
   // same pairing without the toggle: plain odds, plain label
   const r2 = planTraits(["#1", "#2"], teaChild, copies);
   if (validatePlan("no cake toggle: plain", r2, ["#1", "#2"], teaChild, copies) && r2.kind === "plan")
     check("plain merge stays labeled plain", r2.steps[0].cake === "plain");
+}
+
+{
+  // 4 clean traits: special turns a 10% covering roll into a guarantee,
+  // far past the 2x bar, so the Special Cake wins the final
+  const copies: Copies = new Map([
+    [lamball, [copy("a", "MALE", ["#1", "#2"])]],
+    [chikipi, [copy("b", "FEMALE", ["#3", "#4"])]],
+  ]);
+  const cake: Avoid = { specialCake: true };
+  const r = planTraits(["#1", "#2", "#3", "#4"], teaChild, copies, cake);
+  if (validatePlan("special cake: 4-trait final", r, ["#1", "#2", "#3", "#4"], teaChild, copies, cake) && r.kind === "plan") {
+    const st = r.steps[r.steps.length - 1];
+    check("4-trait final is guaranteed", Math.abs(st.pKeep - 1) < 1e-9, `pKeep=${st.pKeep}`);
+    check("4-trait final bakes a Special Cake", st.cake === "special");
+  }
 }
 
 {
@@ -422,8 +443,8 @@ const teaChild = childOf(lamball, "MALE", chikipi, "FEMALE")!;
   const r = planTraits(["#1", "#2"], anubis, copies, cake);
   if (validatePlan("special cake: junky carrier", r, ["#1", "#2"], anubis, copies, cake) && r.kind === "plan") {
     check(
-      "junky sub-4 keepers stay plain-cake",
-      r.steps.every((s) => s.final || s.junk === 0 || s.cake === "plain"),
+      "junky sub-4 keepers never bake special",
+      r.steps.every((s) => s.final || s.junk === 0 || s.cake === "vegetable"),
       `cakes: ${r.steps.map((s) => `${s.cake}/${s.junk}`).join(",")}`
     );
     const plain = planTraits(["#1", "#2"], anubis, copies);

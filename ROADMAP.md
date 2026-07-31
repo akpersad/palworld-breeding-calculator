@@ -180,15 +180,17 @@ model cakes at all, issue #208 open), and the "passive cap 6" claim is
 debunked-leaning (single low-quality source vs PalCalc's scraped
 `MaxTotalPassives = 4`), so no per-copy cap field was needed. Implementation:
 a "Special Cakes" toggle on the Traits tab (persisted in the session store);
-when on, every pairing prices at whichever cake is cheaper for its pool
-(`max` of the two models) and states which cake to bake in its odds line
-(plain steps say so too, so "no label" can't be misread). Forced-4
+when on, every pairing states which cake to bake in its odds line. Forced-4
 makes a clean pool a guaranteed keeper (4 desired: 100% vs 4% plain) but can
 never hatch a clean sub-4 keeper from a junky pool, so wash steps correctly
-stay plain-cake — this is why the toggle is effectively per-step, as the
-original sketch wanted. Vegetable Cake (2 eggs/cake, odds unchanged) is a
-costing concern deferred to 6.4; Mushroom/Extravagant (IV + mutation) wait
-on 1.9/1.10.
+avoid the Special Cake — this is why the toggle is effectively per-step, as
+the original sketch wanted. Extended same day with Vegetable Cake awareness:
+its 2 eggs per bake halve waits at unchanged odds, so cake choice compares
+waiting time, not eggs — a pairing recommends the Special Cake only when its
+odds more than double the plain odds, and Vegetable otherwise (it dominates
+plain outright, and anyone at tech 74 has tech 47). Steps price in expected
+eggs of the cake they recommend. Deeper cake material costing stays with
+6.4; Mushroom/Extravagant (IV + mutation) wait on 1.9/1.10.
 
 ### 1.8 Expected-time pricing (eggs → hours)
 **Value: medium-high / Effort: medium / Research: verify 1.0 incubation presets**
