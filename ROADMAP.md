@@ -7,6 +7,21 @@ mean the game mechanics need verification against 1.0 data before building.
 North star unchanged: beat palworld.gg by knowing *your* box (genders, and
 eventually passives) and planning real routes, not just showing pair tables.
 
+**2026-07-31 research refresh.** Palworld left Early Access on 2026-07-10
+(v1.0, update 1.100.427): 72 new pals (299 dataset entries), a breeding
+*mutation* system, four new cake types that change egg economics and
+inheritance odds, condensation cut from 116 to 48 copies, work suitability
+rebalanced onto a 10-level scale, and new endgame systems (World Tree,
+Awakening, Pal Surgery Table). Our dataset is already post-1.0 (db.json v26,
+299 pals; rainbow passives and the new cakes/structures are present in the
+scrapes), so the gaps are *feature coverage*, not data staleness. Competitive
+picture: PalCalc (Windows desktop, save-file import, IV-aware planning with
+time estimates) is the only tool anywhere that knows your box at per-copy
+fidelity; on the web nothing combines a persisted per-copy box with
+probability-based planning, and **no tool anywhere ships a condensation
+planner** ("copies needed" math). Sections 1.7–1.10, 4.3, and all of
+section 6 come from this research pass.
+
 ---
 
 ## 1. Breeding engine & planning
@@ -120,6 +135,69 @@ Plan several wishlist targets at once, sharing intermediate parents instead of
 recomputing chains independently (Steiner-tree-ish; a greedy heuristic over
 shared intermediates is fine). Only worth it after 1.3/5.2 exist.
 
+### 1.7 Cake-aware odds (Special Cake mode) ★
+**Value: high / Effort: medium / Research: verify Special Cake weights**
+
+1.0 made cake choice a real input to the inheritance model, and the trait
+planner prices everything with plain-cake constants:
+
+- **Special Cake** (tech 74): forces the inherit count to 4 (or the whole
+  pool if smaller) and raises the child's passive cap to 6. That turns the
+  40/30/20/10 roll into a guarantee — a "using Special Cake" toggle
+  (global, or per-step for the expensive hops) collapses most funnel odds
+  and would change which routes win. The passive cap of 6 also needs a
+  per-copy field once children can carry it.
+- **Vegetable Cake**: 2 eggs per cake. Doesn't change odds, but halves the
+  material cost per egg — matters once plans price cakes (6.4) or time (1.8).
+- **Mushroom / Extravagant Vegetable Cake**: IV bonus and 3% mutation rate;
+  only relevant after 1.9/1.10.
+
+Community consensus on Special Cake is "forced 4 from pool" but the exact
+weight table isn't officially published — verify against game files or
+paldb.cc before hardcoding. Constants live where the existing ones do
+(`src/lib/trait-planner.ts`); `scripts/verify-trait-planner.mts` gains a
+cake dimension.
+
+### 1.8 Expected-time pricing (eggs → hours)
+**Value: medium-high / Effort: medium / Research: verify 1.0 incubation presets**
+
+Plans price in expected eggs; players experience hours. The pieces are all
+datamined: base egg interval 5 minutes (Philanthropist +100% per carrier and
+stacking, Nocturnal on both parents keeps breeding running overnight,
+Babysitter rainbow passive +30% production and incubation), and hatch time =
+world setting ÷ size divisor (regular ÷12, large ÷2, huge ÷1) × comfort
+multiplier. One world-setting slider (stored per account next to tab layout)
+plus per-species egg size covers it. PalCalc already proves per-step time
+estimates are the single most useful number on a plan step. Supersedes the
+"Research" flag on 5.4; the two ship together.
+
+### 1.9 IV tracking and IV-aware tiebreaking
+**Value: medium / Effort: medium-large / Depends on: box copy schema addition**
+
+Endgame breeding is passives first, then IVs (per-stat: 30% father / 30%
+mother / 40% reroll; mutated pals hatch 90–100). PalCalc's model is the right
+scope ladder: (a) optional per-copy IV fields in the box (`iv: {hp, atk, def}`
+on copies, null = unknown), (b) show max-possible-child IVs on pairings,
+(c) IVs as a tiebreaker between otherwise-equal routes. Full IV routing
+(min-parent-IV constraints in the search) only if the friend group actually
+enters IV data — the entry cost is real, don't build past (b) until proven.
+PalCalc v1.18.2 scraped IV inheritance probabilities from game files; use it
+as the constants source like we did for passives.
+
+### 1.10 Mutation awareness
+**Value: low-medium / Effort: small**
+
+Every bred egg has a flat 1% mutation chance (3% with Extravagant Vegetable
+Cake): mutated pals hatch Alpha, 90–100 IVs, condensation rank 2, and carry
+one mutation-exclusive rainbow passive. No routing impact (it's a lottery),
+but two cheap surfaces: an expected-mutations note on long plans ("~140 eggs:
+expect 1–2 mutations"), and rainbow-passive handling in the trait planner
+(they breed onward like normal passives but can never appear as random rolls —
+same class as Legend, worth encoding so odds stay honest). Also note the Pal
+Surgery Table (Disposable Implants) can move passives between pals outright;
+at minimum the Traits tab should mention it as an escape hatch when a funnel
+prices a passive absurdly high.
+
 ---
 
 ## 2. Box & data model
@@ -161,9 +239,18 @@ retrofit after passives data piles up.
 The single biggest friction-remover: parse `Level.sav` (drag-and-drop on a
 desktop browser) and populate the box automatically, with genders and passives.
 PalCalc does this natively on Windows; the format is documented in
-`palworld-save-tools`. Would need the parser compiled to WASM or a port of the
-relevant subset. Useless on iPhone, transformative for box upkeep. Park until
-2.1 exists and the manual-entry pain is proven.
+`palworld-save-tools`. Useless on iPhone, transformative for box upkeep.
+
+Feasibility research (2026-07-31): in-browser parsing is proven —
+iebb/PalworldSaveEditor (palworld.tf) parses saves fully client-side via
+uesave-rs compiled to WASM. Caveat: uesave only decodes the generic UE
+property tree; the pal data lives in Palworld-specific `RawData` byte blobs
+that `palworld-save-tools` decodes with custom parsers, so the character-
+container subset (`CharacterSaveParameterMap`) would need a TS/WASM port —
+no maintained JS port exists. That port is the whole cost; scope is "read
+species/gender/passives/IVs per pal", never write. 2.1 shipped, so this is
+now unblocked; still gated on manual-entry pain being proven. A web app that
+does this would be near-unique.
 
 ### 2.4 Undo for box edits
 **Value: low-medium / Effort: small**
@@ -231,6 +318,26 @@ Palworld will patch; breeding data will drift. Concretely:
 `build-data.mjs` already throws on missing icons; run it in CI so a bad data
 update can't deploy.
 
+### 4.3 1.0 data audit (one-time)
+**Value: medium / Effort: small / Research**
+
+The dataset is post-1.0 (v26, 299 pals, rainbow passives present), but the
+research pass surfaced points where sources conflict and our pinned data
+should be spot-checked against paldb.cc's 1.0 dump:
+
+- Whether tower bosses (Grizzbolt, Lyleen, Orserk, Shadowbeak, Bastigor)
+  became same-species-only in 1.0 or kept their unique combos (wiki.gg still
+  lists Mossanda + Rayhound = Grizzbolt; some 1.0 lists say breed-locked).
+- Whether 1.0 added gender-dependent combos beyond Katress/Wixen.
+- The new 1.0 legendaries (Astralym, Neptilius) and the Xeno line: present
+  and correctly breed-locked in our matrix?
+- Passive list drift: 1.0 added World Tree tradeoff passives (e.g.
+  Twin-Edged Holy Blade) — are they in `src/data/passives.json`, and should
+  they be (inheritable or not)?
+- PalCalc pin: we're on v1.17.4; v1.17.6–v1.18.2 (all July 2026) carried
+  1.0 compatibility fixes and re-scraped constants. Diff a data regen from
+  the latest release (`npm run data -- --diff` from 4.1 makes this cheap).
+
 ---
 
 ## 5. Workflow features (UX with teeth)
@@ -279,16 +386,91 @@ from anywhere imports directly.
 
 ---
 
-## 6. Suggested sequencing
+## 6. New game systems (1.0 research, 2026-07-31)
+
+The box is the moat; each of these applies it to a system no tool serves
+from owned inventory. Ordered by (vacancy of niche × fit with what we have).
+
+### 6.1 Condensation planner ★
+**Value: high / Effort: small-medium**
+
+1.0 cut condensation to 4/8/12/24 copies per star (48 total for 4-star,
+was 116), and **no tool anywhere does the copies-needed math against an
+owned box** — every calculator site stops at breeding pairs. We already
+track per-copy inventory, so the core feature is nearly free: pick a
+species (and a keeper copy), see "you own 12, need 36 more for 4-star",
+with the ladder broken down per star. Natural extensions, each optional:
+
+- Wire into Plan/Traits: "breed 36 fodder copies" is just the existing
+  pair repeated — with 1.8 it gets a time estimate.
+- Mutation credit: mutated pals hatch at condensation rank 2 (worth 12
+  copies) — a checkbox on the keeper.
+- Per-star payoff display: +5% stats per star, partner skill +1, and
+  (4-star) +1 to every work suitability — data is in db.json.
+
+Subspecies count separately (Jolthog vs Jolthog Cryst), which our
+species-keyed box already gets right.
+
+### 6.2 Box-aware base crew ("who works here?")
+**Value: medium-high / Effort: medium**
+
+1.0 rebalanced all work suitability onto a 10-level scale and made it
+buildable (condensation +1/star, handbooks). Tools exist (AleForge Base
+Builder, PalMods Workforce Optimizer) but all take hand-picked rosters —
+none read an owned box. Ours can: per work type, rank *your* pals; or
+inverse, "best 15-pal crew from the box for these structures", accounting
+for work-speed passives (Artisan, Serious, Work Slave). The Pals tab
+already ships suitability filters, so v1 is mostly a new view over
+existing data joined with the box. Verify our suitability data is on the
+10-level scale (4.3).
+
+### 6.3 Type chart and box-aware boss counters
+**Value: medium / Effort: small**
+
+The 9-element effectiveness chart is tiny, static data we already ship
+(db.json `Elements`), and every competitor has a lookup page. The box
+twist nobody has: "Bellanoir is Dark — here are the Dragon pals *you own*,
+best first". A single dossier-page section plus a small boss list. Verify
+the super-effective multiplier (sources conflict: 1.5× vs 2×) before
+displaying numbers rather than arrows.
+
+### 6.4 Breeding-ops costing (cake math into plans)
+**Value: medium / Effort: small / Depends on: Items tab (shipped)**
+
+One egg costs one cake (5 flour, 8 berries, 7 milk, 8 eggs, 2 honey;
+Vegetable Cake covers 2 eggs). A plan that says "~30 eggs" can also say
+"= 15 Vegetable Cakes = 75 flour…" by feeding expected-egg counts through
+the crafting calculator we already have. Cheap, and makes the two halves
+of the app compose. Raid-prep checklists (Summoning Altar + slab + cakes
++ food for the fight) are the same trick pointed at raids, if the group
+ever runs Bellanoir/Xenolord.
+
+### 6.5 Explicitly not doing (unchanged instincts)
+
+Catch-rate calculator (commodity feature, approximate formula, every site
+has one), interactive maps (paldb/palworld.gg own this), tier lists,
+Awakening/Statue-of-Power trackers (post-hatch enhancement with no
+planning depth), active-skill inheritance planning (skill fruits make it
+moot — revisit only if the group asks), and anything social/public.
+
+---
+
+## 7. Suggested sequencing
 
 | Order | Item | Why first |
 |---|---|---|
 | 1 | 3.4 CI + checked-in e2e | Everything after gets cheaper and safer |
-| 2 | 1.2 cost-aware planning | Fixes the known quirk; pure engine work, no model changes |
-| 3 | 5.1 plan checklist | Biggest daily-use win with current data model |
-| 4 | 2.1 box model v2 — shipped 2026-07-29 | The foundation the headline feature needs |
-| 5 | 1.1 passive planning — shipped 2026-07-29 | The moat; nothing else out there does this against *your* box |
-| 6 | 3.1 sync status, 2.2 multi-box, 5.3 filters | Fast follows, mostly independent |
+| 2 | 4.3 1.0 data audit | Cheap, and 1.7/6.1/6.2 build on what it confirms |
+| 3 | 6.1 condensation planner | Vacant niche everywhere, small effort, box already has the data |
+| 4 | 1.2 cost-aware planning | Fixes the known quirk; pure engine work, no model changes |
+| 5 | 1.7 Special Cake mode | 1.0 changed the odds model; keeps the trait planner honest |
+| 6 | 5.1 plan checklist | Biggest daily-use win with current data model |
+| 7 | 1.8 + 5.4 time pricing & egg annotations | Turns "expected eggs" into "expected evening" |
+| 8 | 6.2 base crew, 6.3 boss counters, 6.4 cake math | Independent, each small-medium |
+| 9 | 1.9 IVs, then 2.3 save import | Depth features; gate on the group actually wanting the entry cost |
+
+Shipped rows kept for history: 2.1 box model v2 (2026-07-29), 1.1 passive
+planning v1/v1.1/v2 (2026-07-26 → 2026-07-29).
 
 Items deliberately not listed: monetization, social features.
 Personal tool; the locked decisions still stand except where noted (sync
