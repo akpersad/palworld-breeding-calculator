@@ -14,6 +14,13 @@
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
 <!-- END:nextjs-agent-rules -->
 
+# CI
+
+`.github/workflows/ci.yml` runs lint, build, all four verify scripts, and
+both e2e drives on every PR and push to main. It uses no secrets and cannot
+reach production Redis (the e2e servers force `BOX_STORE=memory`). If you
+change a verify script's name or add one, update the workflow too.
+
 # Breeding planner
 
 Before touching `src/lib/planner.ts` or `src/lib/plan-cache.ts`, read

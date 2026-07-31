@@ -108,6 +108,11 @@ npm run e2e:traits  # Traits tab drive: staged copy entry, junk odds, alternativ
 vercel           # or push to a git repo linked to Vercel
 ```
 
+CI (`.github/workflows/ci.yml`) runs all of the above on every PR and push
+to main: lint + build + the four verify scripts in one job, both Playwright
+e2e drives in another. No secrets involved; the e2e servers force the
+in-memory store.
+
 PWA: on iPhone open the deployed URL in Safari → Share → Add to Home Screen. Offline works
 after first load (service worker caches the shell, data ships in the JS bundle). Box data
 lives in localStorage and syncs to the account's server box when signed in; Export still
