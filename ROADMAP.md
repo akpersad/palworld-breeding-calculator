@@ -457,17 +457,29 @@ moot — revisit only if the group asks), and anything social/public.
 
 ## 7. Suggested sequencing
 
-| Order | Item | Why first |
+User-decided order (2026-07-31):
+
+| Order | Item | Notes |
 |---|---|---|
-| 1 | 3.4 CI + checked-in e2e | Everything after gets cheaper and safer |
-| 2 | 4.3 1.0 data audit | Cheap, and 1.7/6.1/6.2 build on what it confirms |
-| 3 | 6.1 condensation planner | Vacant niche everywhere, small effort, box already has the data |
-| 4 | 1.2 cost-aware planning | Fixes the known quirk; pure engine work, no model changes |
-| 5 | 1.7 Special Cake mode | 1.0 changed the odds model; keeps the trait planner honest |
-| 6 | 5.1 plan checklist | Biggest daily-use win with current data model |
-| 7 | 1.8 + 5.4 time pricing & egg annotations | Turns "expected eggs" into "expected evening" |
-| 8 | 6.2 base crew, 6.3 boss counters, 6.4 cake math | Independent, each small-medium |
-| 9 | 1.9 IVs, then 2.3 save import | Depth features; gate on the group actually wanting the entry cost |
+| 1 | 3.4 CI on GitHub Actions | Safety net first; everything after gets cheaper |
+| 2 | 4.3 1.0 data audit | Confirms the data 1.7/1.9 build on |
+| 3 | 1.7 Cake-aware odds | All four cakes as plan inputs; Special Cake mode |
+| 4 | 1.2 Cost-aware planning | Plan tab prices routes in expected eggs |
+| 5 | 1.9 IV planner | Per-copy IV entry, child-IV display, route tiebreaker |
+| 6 | 5.1 Plan checklist | Synced progress + one-tap add-child-to-box |
+| 7 | 1.8 Expected-time pricing (+5.4) | Eggs → hours; egg type/hatch annotations ride along |
+| 8 | 6.4 Breeding-ops costing | Expected eggs → cakes → material shopping list |
+| 9 | 6.3 Boss counters | Type chart + "which of my pals counter this boss" |
+| 10 | 1.3 Alternate plans (Plan tab) | Top-k routes + pal exclusions, parity with Traits |
+| 11 | 1.4 "What can I hatch right now?" | One-step browse from the current box |
+| 12 | 6.1 Condensation planner | Deprioritized: post-funnel grind is a known quantity |
+| 13 | 6.2 Box-aware base crew | Parked until wanted |
+| 14 | 2.3 Save-file import | Biggest effort; last deliberately |
+
+Back-bench, unordered (pull forward if wanted): 3.1 sync status, 2.2
+multiple boxes, 5.3 picker filters, 2.4 box undo, 5.5 full offline icons,
+5.6 manifest shortcuts, 3.2 sync merge, 3.3 passkey login, 1.5 Paldeck
+completion, 1.10 mutation notes, 1.6 multi-target planning.
 
 Shipped rows kept for history: 2.1 box model v2 (2026-07-29), 1.1 passive
 planning v1/v1.1/v2 (2026-07-26 → 2026-07-29).
