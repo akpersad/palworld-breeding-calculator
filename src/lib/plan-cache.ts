@@ -3,6 +3,7 @@
 import { byInternal, PALS } from "./data";
 import {
   planDepth,
+  planEggTotal,
   planGain,
   reviveSteps,
   type GenderMask,
@@ -79,11 +80,13 @@ function remembersBetter(
 ): boolean {
   const a = revived.steps;
   const b = fresh.steps;
-  if (mode === "steps") return a.length < b.length;
+  // egg totals break exact ties: same step count, cheaper gender re-hatches
+  const eggsBetter = () => planEggTotal(a, target) < planEggTotal(b, target);
+  if (mode === "steps") return a.length < b.length || (a.length === b.length && eggsBetter());
   if (mode === "generations") {
     const da = planDepth(a);
     const db = planDepth(b);
-    return da < db || (da === db && a.length < b.length);
+    return da < db || (da === db && (a.length < b.length || (a.length === b.length && eggsBetter())));
   }
   // rarity: only swap when unambiguously at-least-as-good on both axes,
   // so the shown plan is never dominated by one shown before

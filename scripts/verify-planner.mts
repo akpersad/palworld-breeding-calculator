@@ -7,13 +7,18 @@
  * 4. Rarity mode: respects the step budget, never gains less than the
  *    fewest-steps plan.
  * 5. Monotonicity via the plan-cache flow: adding a pal never makes the
- *    reported plan worse for the mode's objective.
+ *    reported plan worse for the mode's objective (steps and generations
+ *    modes tie-break on expected eggs, mirroring plan-cache.ts).
  * 6. reviveSteps rejects plans that no longer execute.
+ * 7. Egg pricing: planEggs covers every step with finite estimates >= 1,
+ *    and per-step needs match an independent recount of downstream demand.
  */
 import { childOf, N, PALS } from "../src/lib/data";
 import {
   makePlanner,
   planDepth,
+  planEggs,
+  planEggTotal,
   planFor,
   planGain,
   reviveSteps,
@@ -183,6 +188,34 @@ for (let trial = 0; trial < 16; trial++) {
       if (!plan) continue;
       const err = planError(plan, box, t);
       if (err) fail("validity", `${label} ${PALS[t].name}: ${err}; box: ${describeBox(box)}`);
+      else if (plan.steps.length > 0) {
+        // 7: egg pricing sanity + independent recount of downstream needs
+        const se = planEggs(plan.steps, t);
+        if (se.length !== plan.steps.length)
+          fail("eggs", `${label} ${PALS[t].name}: ${se.length} entries for ${plan.steps.length} steps`);
+        const want = new Map<number, number>();
+        for (const st of plan.steps) {
+          if (!st.fatherOwned) want.set(st.father, (want.get(st.father) ?? 0) | M);
+          if (!st.motherOwned) want.set(st.mother, (want.get(st.mother) ?? 0) | F);
+        }
+        se.forEach((s, i) => {
+          const step = plan.steps[i];
+          const need = want.get(step.child) ?? 0;
+          if (s.needs !== need)
+            fail("eggs", `${label} ${PALS[t].name}: step ${i} needs ${s.needs}, recount ${need}`);
+          const p = PALS[step.child].male;
+          const expect =
+            need === M
+              ? 1 / p
+              : need === F
+                ? 1 / (1 - p)
+                : need === (M | F)
+                  ? 1 / p + 1 / (1 - p) - 1
+                  : 1;
+          if (!(Number.isFinite(s.eggs) && s.eggs >= 1) || Math.abs(s.eggs - expect) > 1e-9)
+            fail("eggs", `${label} ${PALS[t].name}: step ${i} eggs ${s.eggs}, expected ${expect}`);
+        });
+      }
     }
     if (!stepsPlan || !gensPlan || !rarityPlan || stepsPlan.steps.length === 0) continue;
     plans++;
@@ -254,11 +287,16 @@ for (let trial = 0; trial < 80; trial++) {
     owned: ReadonlyMap<number, GenderMask>,
     t: number
   ): boolean => {
-    if (mode === "steps") return revived.length < fresh.length;
+    const eggsBetter = () => planEggTotal(revived, t) < planEggTotal(fresh, t);
+    if (mode === "steps")
+      return revived.length < fresh.length || (revived.length === fresh.length && eggsBetter());
     if (mode === "generations") {
       const da = planDepth(revived);
       const db = planDepth(fresh);
-      return da < db || (da === db && revived.length < fresh.length);
+      return (
+        da < db ||
+        (da === db && (revived.length < fresh.length || (revived.length === fresh.length && eggsBetter())))
+      );
     }
     const ga = planGain(revived, owned, t);
     const gb = planGain(fresh, owned, t);
@@ -312,13 +350,18 @@ for (let trial = 0; trial < 80; trial++) {
         fail("cache-validity", `${mode} ${PALS[t].name}: ${err}; box: ${describeBox(grown)}`);
         continue;
       }
+      // eggs may only worsen when a stronger objective (steps/depth) improved
+      const prevSteps = b.plan.steps;
+      const eggsWorse = () => planEggTotal(a.steps, t) > planEggTotal(prevSteps, t) + 1e-9;
       const worse =
         mode === "steps"
-          ? a.steps.length > b.plan.steps.length
+          ? a.steps.length > b.plan.steps.length ||
+            (a.steps.length === b.plan.steps.length && eggsWorse())
           : mode === "generations"
             ? planDepth(a.steps) > planDepth(b.plan.steps) ||
               (planDepth(a.steps) === planDepth(b.plan.steps) &&
-                a.steps.length > b.plan.steps.length)
+                (a.steps.length > b.plan.steps.length ||
+                  (a.steps.length === b.plan.steps.length && eggsWorse())))
             : planGain(a.steps, grown, t) < planGain(b.plan.steps, grown, t) &&
               a.steps.length >= b.plan.steps.length;
       if (worse)

@@ -101,6 +101,19 @@ counter; pal data now lives in the box). 1.1 is essentially complete.
   and we already ship that data), plus a "you must catch this first" penalty
   for unowned parents. Surface the expected egg count on each plan step.
 
+**Shipped (2026-07-31):** expected-egg pricing over the existing modes (the
+steps-minimizing planner itself had already shipped with the beam rework).
+`planEggs` prices each step from which genders later steps consume and the
+child's real gender odds (1/p for a male, 1/(1-p) for a female, 1/p +
+1/(1-p) - 1 for both, one egg for the target); the Plan tab shows "keep a
+male · ~1.2 eggs" per step and the expected total in the header. Egg costs
+are tie-breaks only, so every prior invariant holds: pair orientation within
+a step (a 90%-male species fathers instead of mothers), plan selection at
+equal step count (equal depth first in generations mode), and the plan
+cache's remembered-vs-fresh comparison. The fuzz harness gained egg-sanity
+and egg-monotonicity checks. The "catch this first" penalty is moot under
+the current model: plans only ever use owned or bred parents.
+
 ### 1.3 Alternate plans and exclusions
 **Value: medium-high / Effort: medium**
 

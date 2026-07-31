@@ -10,7 +10,10 @@ every suggestion is gender-aware, because a pair of males breeds nothing.
 - **Find** — pick a target, see every parent pair, grouped: ready now / own both but wrong
   genders (with exactly which gender you're missing) / own one / own neither.
 - **Plan** — shortest breeding chain from your box to a target. Bred intermediates count as
-  either gender (re-hatch the egg); owned pals only count as the genders you have.
+  either gender (re-hatch the egg); owned pals only count as the genders you have. Every step
+  says which gender to keep and the expected eggs at that pairing (real per-species gender
+  odds, re-hatches included), with the plan's expected total up top; equally short routes are
+  broken toward the cheaper hatch.
 - **Traits** — funnel passive skills from the pals you own into a goal species. Declare the
   goal's desired traits once (named from the game list, or tracked unnamed; the same named
   passive on two pals fills one goal slot); every box copy that carries one becomes a carrier

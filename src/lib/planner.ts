@@ -44,6 +44,47 @@ const popcnt = (v: number) => {
   return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
 };
 
+/** Egg pricing for one plan step: what the hatch must supply, and its cost. */
+export interface StepEggs {
+  /** genders later steps consume from this child (0 = any one egg will do) */
+  needs: GenderMask;
+  /** expected eggs hatched at this pairing to supply those genders */
+  eggs: number;
+}
+
+/**
+ * Expected eggs per step, from the gender odds of each bred child. A step
+ * must re-hatch until every gender downstream steps consume has dropped:
+ * a male costs 1/p eggs, a female 1/(1-p), both genders 1/p + 1/(1-p) - 1
+ * (the first need is covered while chasing the second). The target itself
+ * needs one egg of either gender. Steps must be in breed order.
+ */
+export function planEggs(steps: readonly PlanStep[], target: number): StepEggs[] {
+  const needs = new Map<number, number>();
+  for (const st of steps) {
+    if (!st.fatherOwned) needs.set(st.father, (needs.get(st.father) ?? 0) | M);
+    if (!st.motherOwned) needs.set(st.mother, (needs.get(st.mother) ?? 0) | F);
+  }
+  return steps.map((st) => {
+    const need = (needs.get(st.child) ?? 0) as GenderMask;
+    const p = PALS[st.child].male;
+    let eggs = 1;
+    if (need === M) eggs = p > 0 ? 1 / p : Infinity;
+    else if (need === F) eggs = p < 1 ? 1 / (1 - p) : Infinity;
+    else if (need === (M | F))
+      eggs = p > 0 && p < 1 ? 1 / p + 1 / (1 - p) - 1 : Infinity;
+    // need === 0 only for the target (neededOnly keeps ancestors only)
+    return { needs: st.child === target && need === 0 ? 0 : need, eggs };
+  });
+}
+
+/** Total expected eggs of a plan (sum of planEggs). */
+export function planEggTotal(steps: readonly PlanStep[], target: number): number {
+  let total = 0;
+  for (const se of planEggs(steps, target)) total += se.eggs;
+  return total;
+}
+
 /** Longest parent chain in a plan; steps must be in breed order. */
 export function planDepth(steps: readonly PlanStep[]): number {
   const depth = new Map<number, number>();
@@ -217,6 +258,23 @@ export function makePlanner(
     motherOwned: ownedHas(mother, F),
   });
 
+  // Expected gender re-hatches an orientation demands of its bred parents
+  // (owned parents supply their gender for free). Used only to break exact
+  // ties between the two orientations of one unordered pair, which never
+  // changes the needed-step set, only which gender each parent hatches as.
+  const orientationEggs = (father: number, mother: number): number => {
+    let cost = 0;
+    if (!ownedHas(father, M)) {
+      const p = PALS[father].male;
+      cost += p > 0 ? 1 / p : 1e9;
+    }
+    if (!ownedHas(mother, F)) {
+      const p = PALS[mother].male;
+      cost += p < 1 ? 1 / (1 - p) : 1e9;
+    }
+    return cost;
+  };
+
   // Cheapest executable pair producing s given current availability. Base
   // preference is parents straight from the box; "depth" favors shallow
   // parents so generations stay few; "rare" favors rare bred parents so rare
@@ -245,6 +303,11 @@ export function makePlanner(
               { father: pair.a, mother: pair.b },
               { father: pair.b, mother: pair.a },
             ];
+      // best orientation of THIS pair: (a, b) as below, egg cost on exact ties
+      let cand: { father: number; mother: number } | null = null;
+      let candA = 0;
+      let candB = 0;
+      let candE = 0;
       for (const c of orientations) {
         if (!(avail[c.father] & M) || !(avail[c.mother] & F)) continue;
         const ownedScore = (ownedHas(c.father, M) ? 1 : 0) + (ownedHas(c.mother, F) ? 1 : 0);
@@ -253,11 +316,19 @@ export function makePlanner(
         if (bias === "depth") a = -Math.max(effDepth(c.father, M), effDepth(c.mother, F));
         else if (bias === "rare") a = rareVal(c.father) + rareVal(c.mother);
         const b = ownedScore;
-        if (!best || a > bestA || (a === bestA && b > bestB)) {
-          best = c;
-          bestA = a;
-          bestB = b;
+        const e = orientationEggs(c.father, c.mother);
+        if (!cand || a > candA || (a === candA && (b > candB || (b === candB && e < candE)))) {
+          cand = c;
+          candA = a;
+          candB = b;
+          candE = e;
         }
+      }
+      if (!cand) continue;
+      if (!best || candA > bestA || (candA === bestA && candB > bestB)) {
+        best = cand;
+        bestA = candA;
+        bestB = candB;
       }
     }
     return best;
@@ -537,18 +608,32 @@ export function makePlanner(
     if (mode === "generations") {
       let best = plans[0];
       let bestDepth = planDepth(best);
+      let bestEggs = planEggTotal(best, target);
       for (const p of plans) {
         const d = planDepth(p);
-        if (d < bestDepth || (d === bestDepth && p.length < best.length)) {
+        const e = planEggTotal(p, target);
+        if (
+          d < bestDepth ||
+          (d === bestDepth && (p.length < best.length || (p.length === best.length && e < bestEggs)))
+        ) {
           best = p;
           bestDepth = d;
+          bestEggs = e;
         }
       }
       return { steps: best, target };
     }
 
+    // equal-length candidates differ in gender odds; prefer the cheaper hatch
     let shortest = plans[0];
-    for (const p of plans) if (p.length < shortest.length) shortest = p;
+    let shortestEggs = planEggTotal(shortest, target);
+    for (const p of plans) {
+      const e = planEggTotal(p, target);
+      if (p.length < shortest.length || (p.length === shortest.length && e < shortestEggs)) {
+        shortest = p;
+        shortestEggs = e;
+      }
+    }
     if (mode === "steps") return { steps: shortest, target };
 
     // rarity: budget hangs off the fewest-steps baseline

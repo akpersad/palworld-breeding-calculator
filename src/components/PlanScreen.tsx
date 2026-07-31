@@ -4,11 +4,22 @@ import { useEffect, useMemo, useState } from "react";
 import { track } from "@/lib/analytics";
 import { PALS, parentsOf, type Pal } from "@/lib/data";
 import { ownedCount, toOwnedMap, useBox } from "@/lib/box";
-import { planDepth, planFor, type PlanMode } from "@/lib/planner";
+import { M, F, planDepth, planEggs, planFor, type PlanMode, type StepEggs } from "@/lib/planner";
 import { reconcilePlan } from "@/lib/plan-cache";
 import { EmptyState, GenderMark, PalIcon, PalLink, PalName, PickerButton, PalPicker } from "./ui";
 
 const MODE_KEY = "hatchery.planmode.v1";
+
+const fmtEggs = (eggs: number) => (eggs < 10 ? eggs.toFixed(1) : String(Math.round(eggs)));
+
+/** "keep a male · ~1.2 eggs" for one step's gender needs and egg estimate. */
+function eggLine(se: StepEggs): string {
+  const eggs = `~${fmtEggs(se.eggs)} ${se.eggs < 1.05 ? "egg" : "eggs"}`;
+  if (se.needs === M) return `keep a male · ${eggs}`;
+  if (se.needs === F) return `keep a female · ${eggs}`;
+  if (se.needs === (M | F)) return `keep one of each gender · ${eggs}`;
+  return "any gender works · 1 egg";
+}
 
 const MODES: { id: PlanMode; label: string; blurb: string }[] = [
   {
@@ -66,6 +77,14 @@ export function PlanScreen({
   const plan = useMemo(
     () => (target ? reconcilePlan(target.idx, planFor(target.idx, owned, mode), owned, mode) : null),
     [target, owned, mode]
+  );
+  const eggs = useMemo(
+    () => (plan && plan.steps.length > 0 ? planEggs(plan.steps, plan.target) : null),
+    [plan]
+  );
+  const totalEggs = useMemo(
+    () => (eggs ? eggs.reduce((sum, se) => sum + se.eggs, 0) : 0),
+    [eggs]
   );
 
   useEffect(() => {
@@ -171,6 +190,7 @@ export function PlanScreen({
             {plan.steps.length} {plan.steps.length === 1 ? "step" : "steps"}
             {mode === "generations" &&
               ` · ${planDepth(plan.steps)} ${planDepth(plan.steps) === 1 ? "generation" : "generations"}`}
+            {eggs && <span className="tnum font-normal"> · ~{fmtEggs(totalEggs)} eggs expected</span>}
           </h2>
           <ol className="flex flex-col gap-2">
             {plan.steps.map((step, i) => {
@@ -200,10 +220,19 @@ export function PlanScreen({
                     >
                       <path d="M12 5v14m0 0-5-5m5 5 5-5" />
                     </svg>
-                    <PalLink pal={child} className="flex items-center gap-2 min-w-0">
+                    <PalLink pal={child} className="shrink-0">
                       <PalIcon pal={child} size={36} />
-                      <PalName pal={child} />
                     </PalLink>
+                    <span className="min-w-0 flex flex-col gap-0.5">
+                      <PalLink pal={child} className="min-w-0">
+                        <PalName pal={child} />
+                      </PalLink>
+                      {eggs && (
+                        <span className="tnum text-xs text-ink-muted truncate">
+                          {eggLine(eggs[i])}
+                        </span>
+                      )}
+                    </span>
                     {step.child === plan.target && (
                       <span className="ml-auto shrink-0 text-xs font-semibold text-accent bg-accent-soft rounded-full px-2.5 py-1">
                         target
@@ -224,6 +253,7 @@ export function PlanScreen({
           </ol>
           <p className="px-1 text-xs text-ink-muted">
             Bred pals hatch as either gender, so re-hatch an egg if a step needs the other one.
+            The egg estimates use each pal&apos;s real gender odds and include those re-hatches.
           </p>
         </div>
       )}

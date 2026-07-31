@@ -64,6 +64,21 @@ import { M, F, makePlanner, type GenderMask, type PlanStep } from "./planner";
  * The last hop is special: any pairing landing on (all traits, target) is
  * also priced with the lenient final-child odds and tracked separately, so
  * the route into the goal is chosen by what the final hatch really costs.
+ *
+ * Special Cake (1.0, tech 74): replaces the inherit-count roll with a forced
+ * pick of min(4, pool) passives from the parents' pool. The passive cap
+ * stays 4 (PalCalc's scraped constants keep MaxTotalPassives = 4; the "cap
+ * of 6" claim traces to one unreliable source), so a full pick leaves no
+ * room for random extras. Forced-4 is datamine-attributed (palmods, build
+ * 24088745) but not independently confirmed; it is the best available model
+ * and matches the in-game "more likely to inherit multiple passives" copy.
+ * Two consequences the pricing respects:
+ * - a clean pairing pool of exactly 4 desired traits becomes a guaranteed
+ *   keeper (vs 4% with a plain cake);
+ * - a junky pool can never hatch a clean keeper below 4 desired traits (the
+ *   forced pick drags junk along), so wash steps still want a plain cake.
+ * With `specialCake` enabled each pairing therefore prices at whichever
+ * cake is cheaper for that step, and TraitStep.cake reports the winner.
  */
 
 /** Ride-along passives assumed on a copy whose passives aren't entered yet. */
@@ -99,6 +114,23 @@ function pKeepFinal(D: number, J: number): number {
   return p;
 }
 
+/** pKeepExact under a Special Cake: forced pick of min(4, pool) from the pool. */
+function pKeepExactSpecial(D: number, J: number): number {
+  // clean pool: it is inherited whole; extras only fit while slots remain
+  if (J === 0) return D === 4 ? 1 : NO_RANDOM_EXTRA;
+  // junk in the pool: a sub-4 desired set can't hatch clean (the forced
+  // pick fills up with junk); a full 4 needs the pick to be exactly it
+  if (D < 4) return 0;
+  return 1 / CHOOSE[4 + J][4];
+}
+
+/** pKeepFinal under a Special Cake: all D wanted among the forced pick. */
+function pKeepFinalSpecial(D: number, J: number): number {
+  const P = D + J;
+  if (P <= 4) return 1;
+  return CHOOSE[P - D][4 - D] / CHOOSE[P][4];
+}
+
 /** One copy from the user's box, as the planner sees it. */
 export interface OwnedCopy {
   /** stable id, unique within its species */
@@ -113,6 +145,8 @@ export interface PlanOptions {
   avoidSpecies?: ReadonlySet<number>;
   /** copies ("<species>:<id>") the user steered away from */
   avoidCopies?: ReadonlySet<string>;
+  /** Special Cakes on hand: each pairing prices at whichever cake is cheaper */
+  specialCake?: boolean;
 }
 
 export interface TraitParent {

@@ -13,6 +13,14 @@ reverse-engineer the design from the code.
   - `planFromMembers` — greedy simulate + local pruning of a member set.
   - `enrich` — rarity mode's budgeted weave-in of rare not-owned species.
   - `reviveSteps` — validates stored plans against the current box.
+  - `planEggs` / `planEggTotal` — expected-egg pricing of a finished plan
+    (which genders downstream steps consume × the child's gender odds).
+    Eggs are a TIE-BREAK only: orientation choice inside one unordered pair
+    (safe: it never changes the needed-step set), plan selection at equal
+    step count (equal depth first in generations mode), and the plan
+    cache's remembered-vs-fresh comparison. Step/depth minimization stays
+    the primary objective — do not let egg costs reorder it, or invariants
+    2-4 break.
 - `src/lib/plan-cache.ts` — localStorage memory of the best plan shown, per
   `mode:targetInternalName`. This is what guarantees monotonicity (see below).
 - `src/components/PlanScreen.tsx` — only consumer: route picker (steps /
