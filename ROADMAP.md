@@ -12,9 +12,10 @@ eventually passives) and planning real routes, not just showing pair tables.
 *mutation* system, four new cake types that change egg economics and
 inheritance odds, condensation cut from 116 to 48 copies, work suitability
 rebalanced onto a 10-level scale, and new endgame systems (World Tree,
-Awakening, Pal Surgery Table). Our dataset is already post-1.0 (db.json v26,
-299 pals; rainbow passives and the new cakes/structures are present in the
-scrapes), so the gaps are *feature coverage*, not data staleness. Competitive
+Awakening, Pal Surgery Table). Our dataset is already post-1.0 (db.json v26
+at the time, since bumped to v27 by the 4.3 audit; 299 pals; rainbow
+passives and the new cakes/structures are present in the scrapes), so the
+gaps are *feature coverage*, not data staleness. Competitive
 picture: PalCalc (Windows desktop, save-file import, IV-aware planning with
 time estimates) is the only tool anywhere that knows your box at per-copy
 fidelity; on the web nothing combines a persisted per-copy box with
@@ -212,7 +213,10 @@ on copies, null = unknown), (b) show max-possible-child IVs on pairings,
 (min-parent-IV constraints in the search) only if the friend group actually
 enters IV data — the entry cost is real, don't build past (b) until proven.
 PalCalc v1.18.2 scraped IV inheritance probabilities from game files; use it
-as the constants source like we did for passives.
+as the constants source like we did for passives. Concretely (from the 4.3
+audit): `IVInheritanceWeights` 3/2/1 = 50% / 33.3% / 16.7% for inheriting
+1/2/3 IVs, shipped in our pinned db v27's `BreedingMechanics` section; this
+corrected PalCalc's older hand-measured 50/25/25 estimate.
 
 ### 1.10 Mutation awareness
 **Value: low-medium / Effort: small**
@@ -343,7 +347,7 @@ runs are reproducible.
 
 Palworld will patch; breeding data will drift. Concretely:
 
-- Pin + document the palcalc release the data came from (currently v1.17.4).
+- Pin + document the palcalc release the data came from (currently v1.18.3).
 - `npm run data -- --diff`: regenerate and print added/removed/changed pals
   and combos before committing.
 - Show the dataset version in the app (login screen footer), so a stale deploy
@@ -376,6 +380,34 @@ should be spot-checked against paldb.cc's 1.0 dump:
 - PalCalc pin: we're on v1.17.4; v1.17.6–v1.18.2 (all July 2026) carried
   1.0 compatibility fixes and re-scraped constants. Diff a data regen from
   the latest release (`npm run data -- --diff` from 4.1 makes this cheap).
+
+**Shipped (2026-07-31):** audited against PalCalc v1.18.3's game-file scrape
+(db v27) plus paldb.cc/wiki.gg cross-checks. Every question resolved, and
+the shipped matrix needed no fixes:
+- Tower bosses ARE breed-locked in 1.0 (self-pair only): the old EA combos
+  are gone (Mossanda + Rayhound now makes Lullu) and our matrix agrees.
+  Variant bosses keep unique combos (Menasting + Lyleen = Lyleen Noct,
+  Faleris + Jormuntide = Faleris Aqua, Helzephyr + Frostallion = Frostallion
+  Noct, Bellanoir Libero + Bellanoir = Bellanoir) — all present. 25 species
+  are self-only in our data (26 counting the cosmetic Gumoss Special); base
+  Gumoss breeds normally (52 combos), matching game data even though
+  community "breed-locked" lists name it.
+- No new gender-dependent combos: Katress/Wixen remain the only two rules.
+- Astralym is correctly absent (Paldeck-only final boss, unobtainable, no
+  breeding data in the game files); Neptilius and the Xeno line are present
+  and correctly self-only.
+- Passive drift: the 7 World Tree tradeoff passives (Twin-Edged Holy Blade
+  etc., rank 5) and 5 mutation/rainbow passives are in
+  `src/data/passives.json` and belong there — they are parent-inheritable
+  and only excluded from random rolls (`RandomInheritanceAllowed: false`, a
+  flag we don't ship yet; it only matters for 1.10-style bookkeeping).
+- Pin bumped v1.17.4 → v1.18.3 (db v26 → v27): breeding combos, pal data,
+  and gender ratios byte-equal apart from entry ordering. v27 adds the
+  scraped `BreedingMechanics` weights, which confirm the trait planner's
+  hardcoded constants from the game files (PassiveInheritanceWeights 4/3/2/1
+  and PassiveRandomWeights 4/3/2/1 = the 40/30/20/10 rolls) and correct the
+  IV constants for 1.9. The only regenerated output change was the embedded
+  dataset version string.
 
 ---
 

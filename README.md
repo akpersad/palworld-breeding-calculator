@@ -54,8 +54,9 @@ every suggestion is gender-aware, because a pair of males breeds nothing.
 
 ## Data
 
-1.0 breeding data (v26) from [PalCalc](https://github.com/tylercamp/palcalc) release v1.17.4,
-datamined from the game files. Raw dumps live in `data/` (pinned inputs, committed);
+1.0 breeding data (v27) from [PalCalc](https://github.com/tylercamp/palcalc) release v1.18.3,
+datamined from the game files (audited against it 2026-07-31; v27 also carries the scraped
+`BreedingMechanics` inheritance weights that confirm the trait planner's constants). Raw dumps live in `data/` (pinned inputs, committed);
 `npm run data` regenerates `src/data/pals.json` (roster + gender ratios + a compact 299×299
 child matrix + the two gendered Katress/Wixen combos), `src/data/passives.json` (the 115
 standard passive skills for the Traits tab), the server-side dossier/directory datasets, and
