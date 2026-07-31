@@ -31,6 +31,8 @@ export interface TraitState {
   avoidSpecies: string[];
   /** box copies ("<internal>:<id>") excluded the same way */
   avoidCopies: string[];
+  /** Special Cakes on hand: pairings price at whichever cake is cheaper */
+  specialCake: boolean;
   /** next id for an unnamed trait ("#n") */
   seq: number;
 }
@@ -43,6 +45,7 @@ const DEFAULT: TraitState = {
   hatched: [],
   avoidSpecies: [],
   avoidCopies: [],
+  specialCake: false,
   seq: 1,
 };
 
@@ -55,6 +58,7 @@ interface Stored {
   hatched: { pal: string; copyId: string }[];
   avoidSpecies: string[];
   avoidCopies: string[];
+  specialCake?: boolean;
   seq: number;
 }
 
@@ -81,6 +85,7 @@ function sanitize(raw: string | null): TraitState {
       hatched,
       avoidSpecies: strings(s.avoidSpecies),
       avoidCopies: strings(s.avoidCopies),
+      specialCake: s.specialCake === true,
       seq,
     };
   } catch {
@@ -137,6 +142,7 @@ function persist(next: TraitState) {
       hatched: next.hatched.map((h) => ({ pal: h.pal.internal, copyId: h.copyId })),
       avoidSpecies: next.avoidSpecies,
       avoidCopies: next.avoidCopies,
+      specialCake: next.specialCake,
       seq: next.seq,
     };
     window.localStorage.setItem(KEY, JSON.stringify(stored));

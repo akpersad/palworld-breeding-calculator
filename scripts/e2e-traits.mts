@@ -129,6 +129,15 @@ try {
   await page.getByText("1 unwanted in the pool", { exact: false }).waitFor();
   console.log("ok: plan prices the diluted pool at 40% per egg");
 
+  // Special Cakes on: every pairing says which cake to bake. This final
+  // pool (2 wanted + 1 junk = 3) fits the forced pick, so it becomes a
+  // guarantee; toggling back restores the plain odds.
+  await page.getByRole("switch", { name: /Special Cakes/ }).click();
+  await page.getByText("Special Cake · 100% per egg", { exact: false }).waitFor();
+  await page.getByRole("switch", { name: /Special Cakes/ }).click();
+  await page.getByText("40% per egg", { exact: false }).waitFor();
+  console.log("ok: cake toggle reprices the pairing and names the cake");
+
   // The old bug: adding a passive replanned instantly. Now edits stage in the
   // sheet and the plan must not move until Save.
   await page.getByRole("button", { name: "Edit" }).first().click();

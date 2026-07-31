@@ -12,9 +12,10 @@ eventually passives) and planning real routes, not just showing pair tables.
 *mutation* system, four new cake types that change egg economics and
 inheritance odds, condensation cut from 116 to 48 copies, work suitability
 rebalanced onto a 10-level scale, and new endgame systems (World Tree,
-Awakening, Pal Surgery Table). Our dataset is already post-1.0 (db.json v26,
-299 pals; rainbow passives and the new cakes/structures are present in the
-scrapes), so the gaps are *feature coverage*, not data staleness. Competitive
+Awakening, Pal Surgery Table). Our dataset is already post-1.0 (db.json v26
+at the time, since bumped to v27 by the 4.3 audit; 299 pals; rainbow
+passives and the new cakes/structures are present in the scrapes), so the
+gaps are *feature coverage*, not data staleness. Competitive
 picture: PalCalc (Windows desktop, save-file import, IV-aware planning with
 time estimates) is the only tool anywhere that knows your box at per-copy
 fidelity; on the web nothing combines a persisted per-copy box with
@@ -101,6 +102,19 @@ counter; pal data now lives in the box). 1.1 is essentially complete.
   and we already ship that data), plus a "you must catch this first" penalty
   for unowned parents. Surface the expected egg count on each plan step.
 
+**Shipped (2026-07-31):** expected-egg pricing over the existing modes (the
+steps-minimizing planner itself had already shipped with the beam rework).
+`planEggs` prices each step from which genders later steps consume and the
+child's real gender odds (1/p for a male, 1/(1-p) for a female, 1/p +
+1/(1-p) - 1 for both, one egg for the target); the Plan tab shows "keep a
+male · ~1.2 eggs" per step and the expected total in the header. Egg costs
+are tie-breaks only, so every prior invariant holds: pair orientation within
+a step (a 90%-male species fathers instead of mothers), plan selection at
+equal step count (equal depth first in generations mode), and the plan
+cache's remembered-vs-fresh comparison. The fuzz harness gained egg-sanity
+and egg-monotonicity checks. The "catch this first" penalty is moot under
+the current model: plans only ever use owned or bred parents.
+
 ### 1.3 Alternate plans and exclusions
 **Value: medium-high / Effort: medium**
 
@@ -158,6 +172,26 @@ paldb.cc before hardcoding. Constants live where the existing ones do
 (`src/lib/trait-planner.ts`); `scripts/verify-trait-planner.mts` gains a
 cake dimension.
 
+**Shipped (2026-07-31, Special Cake mode):** research first (see the model
+notes in the `trait-planner.ts` header): forced-4-from-pool is the best
+available model (datamine-attributed via palmods' read of
+`DA_BreedingItemEffectData`, not independently confirmed; PalCalc doesn't
+model cakes at all, issue #208 open), and the "passive cap 6" claim is
+debunked-leaning (single low-quality source vs PalCalc's scraped
+`MaxTotalPassives = 4`), so no per-copy cap field was needed. Implementation:
+a "Special Cakes" toggle on the Traits tab (persisted in the session store);
+when on, every pairing states which cake to bake in its odds line. Forced-4
+makes a clean pool a guaranteed keeper (4 desired: 100% vs 4% plain) but can
+never hatch a clean sub-4 keeper from a junky pool, so wash steps correctly
+avoid the Special Cake — this is why the toggle is effectively per-step, as
+the original sketch wanted. Extended same day with Vegetable Cake awareness:
+its 2 eggs per bake halve waits at unchanged odds, so cake choice compares
+waiting time, not eggs — a pairing recommends the Special Cake only when its
+odds more than double the plain odds, and Vegetable otherwise (it dominates
+plain outright, and anyone at tech 74 has tech 47). Steps price in expected
+eggs of the cake they recommend. Deeper cake material costing stays with
+6.4; Mushroom/Extravagant (IV + mutation) wait on 1.9/1.10.
+
 ### 1.8 Expected-time pricing (eggs → hours)
 **Value: medium-high / Effort: medium / Research: verify 1.0 incubation presets**
 
@@ -182,7 +216,10 @@ on copies, null = unknown), (b) show max-possible-child IVs on pairings,
 (min-parent-IV constraints in the search) only if the friend group actually
 enters IV data — the entry cost is real, don't build past (b) until proven.
 PalCalc v1.18.2 scraped IV inheritance probabilities from game files; use it
-as the constants source like we did for passives.
+as the constants source like we did for passives. Concretely (from the 4.3
+audit): `IVInheritanceWeights` 3/2/1 = 50% / 33.3% / 16.7% for inheriting
+1/2/3 IVs, shipped in our pinned db v27's `BreedingMechanics` section; this
+corrected PalCalc's older hand-measured 50/25/25 estimate.
 
 ### 1.10 Mutation awareness
 **Value: low-medium / Effort: small**
@@ -313,7 +350,7 @@ runs are reproducible.
 
 Palworld will patch; breeding data will drift. Concretely:
 
-- Pin + document the palcalc release the data came from (currently v1.17.4).
+- Pin + document the palcalc release the data came from (currently v1.18.3).
 - `npm run data -- --diff`: regenerate and print added/removed/changed pals
   and combos before committing.
 - Show the dataset version in the app (login screen footer), so a stale deploy
@@ -346,6 +383,34 @@ should be spot-checked against paldb.cc's 1.0 dump:
 - PalCalc pin: we're on v1.17.4; v1.17.6–v1.18.2 (all July 2026) carried
   1.0 compatibility fixes and re-scraped constants. Diff a data regen from
   the latest release (`npm run data -- --diff` from 4.1 makes this cheap).
+
+**Shipped (2026-07-31):** audited against PalCalc v1.18.3's game-file scrape
+(db v27) plus paldb.cc/wiki.gg cross-checks. Every question resolved, and
+the shipped matrix needed no fixes:
+- Tower bosses ARE breed-locked in 1.0 (self-pair only): the old EA combos
+  are gone (Mossanda + Rayhound now makes Lullu) and our matrix agrees.
+  Variant bosses keep unique combos (Menasting + Lyleen = Lyleen Noct,
+  Faleris + Jormuntide = Faleris Aqua, Helzephyr + Frostallion = Frostallion
+  Noct, Bellanoir Libero + Bellanoir = Bellanoir) — all present. 25 species
+  are self-only in our data (26 counting the cosmetic Gumoss Special); base
+  Gumoss breeds normally (52 combos), matching game data even though
+  community "breed-locked" lists name it.
+- No new gender-dependent combos: Katress/Wixen remain the only two rules.
+- Astralym is correctly absent (Paldeck-only final boss, unobtainable, no
+  breeding data in the game files); Neptilius and the Xeno line are present
+  and correctly self-only.
+- Passive drift: the 7 World Tree tradeoff passives (Twin-Edged Holy Blade
+  etc., rank 5) and 5 mutation/rainbow passives are in
+  `src/data/passives.json` and belong there — they are parent-inheritable
+  and only excluded from random rolls (`RandomInheritanceAllowed: false`, a
+  flag we don't ship yet; it only matters for 1.10-style bookkeeping).
+- Pin bumped v1.17.4 → v1.18.3 (db v26 → v27): breeding combos, pal data,
+  and gender ratios byte-equal apart from entry ordering. v27 adds the
+  scraped `BreedingMechanics` weights, which confirm the trait planner's
+  hardcoded constants from the game files (PassiveInheritanceWeights 4/3/2/1
+  and PassiveRandomWeights 4/3/2/1 = the 40/30/20/10 rolls) and correct the
+  IV constants for 1.9. The only regenerated output change was the embedded
+  dataset version string.
 
 ---
 

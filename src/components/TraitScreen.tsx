@@ -66,7 +66,7 @@ function toPlannerAvoid(avoidSpecies: readonly string[], avoidCopies: readonly s
 }
 
 export function TraitScreen() {
-  const { target, desired, hatched, avoidSpecies, avoidCopies } = useTraitState();
+  const { target, desired, hatched, avoidSpecies, avoidCopies, specialCake } = useTraitState();
   const [picking, setPicking] = useState<"target" | "carrier" | null>(null);
   const [pickingTrait, setPickingTrait] = useState(false);
   const [editPal, setEditPal] = useState<Pal | null>(null);
@@ -85,8 +85,8 @@ export function TraitScreen() {
 
   const result = useMemo(() => {
     if (!target || desired.length === 0) return null;
-    return planTraits(desired, target.idx, copiesMap, plannerAvoid);
-  }, [target, desired, copiesMap, plannerAvoid]);
+    return planTraits(desired, target.idx, copiesMap, { ...plannerAvoid, specialCake });
+  }, [target, desired, copiesMap, plannerAvoid, specialCake]);
 
   useEffect(() => {
     if (!result || !target) return;
@@ -95,8 +95,9 @@ export function TraitScreen() {
       goal: target.name,
       traits: desired.length,
       steps: result.kind === "plan" ? result.steps.length : 0,
+      specialCake,
     });
-  }, [result, target, desired.length]);
+  }, [result, target, desired.length, specialCake]);
 
   // hatched copies resolved against the box (a copy can be edited or removed there)
   const hatchedRows = useMemo(
@@ -199,7 +200,10 @@ export function TraitScreen() {
         else if (p.kind === "partner" && p.owned) avSp.add(internal);
       }
       if (avSp.size + avCp.size === before) break; // nothing left to steer around
-      const r = planTraits(desired, target.idx, copiesMap, toPlannerAvoid([...avSp], [...avCp]));
+      const r = planTraits(desired, target.idx, copiesMap, {
+        ...toPlannerAvoid([...avSp], [...avCp]),
+        specialCake,
+      });
       if (r.kind !== "plan") break;
       out.push({
         a: r.steps[0].a,
@@ -297,6 +301,30 @@ export function TraitScreen() {
           <p className="px-1 text-xs text-ink-muted">
             Add up to 4 passive skills the goal pal should end up with.
           </p>
+        )}
+        {desired.length > 0 && (
+          <div className="flex items-center gap-2 px-1">
+            <button
+              role="switch"
+              aria-checked={specialCake}
+              onClick={() => {
+                updateTraitState((s) => ({ ...s, specialCake: !s.specialCake }));
+                track("trait_cake_toggled", { on: !specialCake });
+              }}
+              className={`pressable shrink-0 text-xs font-semibold rounded-full px-2.5 py-1 ${
+                specialCake
+                  ? "bg-accent text-white"
+                  : "bg-surface border border-line text-ink-muted"
+              }`}
+            >
+              Special Cakes: {specialCake ? "on" : "off"}
+            </button>
+            <span className="text-xs text-ink-muted">
+              {specialCake
+                ? "Each pairing names its fastest cake. Vegetable Cakes hatch 2 eggs per bake."
+                : "Turn on if you can craft them (tech 74)."}
+            </span>
+          </div>
         )}
       </div>
 
@@ -445,6 +473,7 @@ export function TraitScreen() {
                 index={i}
                 targetIdx={target.idx}
                 traitKeys={result.traitKeys}
+                showCake={specialCake}
                 onHatched={() => openHatch(st, result.traitKeys)}
                 onEditPal={(species) => setEditPal(PALS[species])}
               />
@@ -467,6 +496,14 @@ export function TraitScreen() {
               your box and the rest of the plan recalculates from your real pal. The egg total
               also allows for re-hatching when a pairing needs a specific gender.
             </p>
+            {specialCake && (
+              <p>
+                Cake picks compare waiting time: a Special Cake is only suggested where its
+                odds more than double the plain odds. One Vegetable Cake hatches 2 eggs, so
+                those lines show the cake count, rounded up to whole cakes; Special Cakes
+                are one egg each.
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -693,6 +730,7 @@ function TraitStepCard({
   index,
   targetIdx,
   traitKeys,
+  showCake,
   onHatched,
   onEditPal,
 }: {
@@ -700,6 +738,8 @@ function TraitStepCard({
   index: number;
   targetIdx: number;
   traitKeys: string[];
+  /** cake choice is live: say on every pairing which cake to bake */
+  showCake: boolean;
   onHatched: () => void;
   onEditPal: (species: number) => void;
 }) {
@@ -752,7 +792,18 @@ function TraitStepCard({
           <span className="flex flex-wrap items-center gap-1">
             <TraitChips bits={step.childTraitBits} traitKeys={traitKeys} />
             <span className="tnum text-xs text-ink-muted">
+              {showCake && (
+                <span className={step.cake === "special" ? "font-semibold text-accent" : undefined}>
+                  {step.cake === "special" ? "Special Cake" : "Vegetable Cake"}
+                  {" · "}
+                </span>
+              )}
               {pct}% per egg · ~{fmtEggs(step.eggs)} {step.eggs < 1.05 ? "egg" : "eggs"}
+              {/* only vegetable differs from 1 cake = 1 egg, so only it shows a
+                  count; rounded up, since you can't bake a fraction of a cake */}
+              {showCake &&
+                step.cake === "vegetable" &&
+                ` (${Math.ceil(step.eggs / 2)} ${Math.ceil(step.eggs / 2) === 1 ? "cake" : "cakes"})`}
               {step.junk > 0 && ` · ${step.junk} unwanted in the pool`}
             </span>
           </span>

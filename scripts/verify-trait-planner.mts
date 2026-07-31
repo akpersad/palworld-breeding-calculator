@@ -13,7 +13,11 @@
  *    assumed on ties); uncataloged copies are priced at ASSUMED_PASSIVES.
  * 4. Odds: pKeep matches the inheritance model recomputed independently here
  *    (exact keeper for intermediates, covering roll for the final child),
- *    with the pool diluted by the parents' deduped junk.
+ *    with the pool diluted by the parents' deduped junk. With specialCake
+ *    enabled, each step bakes the wait-optimal cake: Special only when its
+ *    odds more than double the plain odds (a Vegetable Cake's 2 eggs per
+ *    bake cover anything short of that), Vegetable otherwise, and pKeep is
+ *    the chosen cake's odds.
  * 5. Odds sanity: pKeep in (0,1], eggs and totals finite and >= 1 per step.
  * 6. Avoids: species/copies passed via `avoid` never appear in the plan.
  * 7. Determinism: same inputs, same plan.
@@ -61,6 +65,16 @@ const pFinal = (D: number, J: number) => {
   for (let k = D; k <= 4; k++) p += ROLL[k] * (k >= P ? 1 : choose(P - D, k - D) / choose(P, k));
   return p;
 };
+// Special Cake model: forced pick of min(4, pool) from the parents' pool.
+const pExactSpecial = (D: number, J: number) => {
+  if (J === 0) return D === 4 ? 1 : 0.4;
+  if (D < 4) return 0;
+  return 1 / choose(4 + J, 4);
+};
+const pFinalSpecial = (D: number, J: number) => {
+  const P = D + J;
+  return P <= 4 ? 1 : choose(P - D, 4 - D) / choose(P, 4);
+};
 
 const popcount = (m: number) => {
   let c = 0;
@@ -75,6 +89,7 @@ type Copies = Map<number, OwnedCopy[]>;
 interface Avoid {
   avoidSpecies?: ReadonlySet<number>;
   avoidCopies?: ReadonlySet<string>;
+  specialCake?: boolean;
 }
 
 const copy = (id: string, gender: Gender, passives: string[] | null): OwnedCopy => ({
@@ -263,9 +278,18 @@ function validatePlan(
       }
     J += names.size;
     if (st.junk !== J) return err(`step ${i + 1}: junk ${st.junk}, expected ${J}`);
-    const want = st.final ? pFinal(st.childTraits, J) : pExact(st.childTraits, J);
+    const wantPlain = st.final ? pFinal(st.childTraits, J) : pExact(st.childTraits, J);
+    const wantSpecial = st.final
+      ? pFinalSpecial(st.childTraits, J)
+      : pExactSpecial(st.childTraits, J);
+    // wait-optimal cake: special only when it more than doubles the plain odds
+    const chooseSpecial = (avoid?.specialCake ?? false) && wantSpecial > 2 * wantPlain + 1e-12;
+    const want = chooseSpecial ? wantSpecial : wantPlain;
     if (Math.abs(st.pKeep - want) > 1e-9)
       return err(`step ${i + 1}: pKeep ${st.pKeep}, expected ${want} (D=${st.childTraits} J=${J})`);
+    const wantCake = chooseSpecial ? "special" : avoid?.specialCake ? "vegetable" : "plain";
+    if (st.cake !== wantCake)
+      return err(`step ${i + 1}: cake ${st.cake}, expected ${wantCake} (D=${st.childTraits} J=${J})`);
     if (!(st.pKeep > 0 && st.pKeep <= 1)) return err(`step ${i + 1}: pKeep ${st.pKeep}`);
     if (!(st.eggs >= 1 && Number.isFinite(st.eggs))) return err(`step ${i + 1}: eggs ${st.eggs}`);
     if (st.final !== (i === result.steps.length - 1)) return err(`step ${i + 1}: final flag`);
@@ -349,6 +373,86 @@ const teaChild = childOf(lamball, "MALE", chikipi, "FEMALE")!;
   if (validatePlan("shared junk dedupes", r, ["#1", "#2"], teaChild, copies) && r.kind === "plan") {
     check("shared junk: one junk slot", r.steps[0].junk === 1);
     check("shared junk: final odds are 40%", Math.abs(r.steps[0].pKeep - 0.4) < 1e-9);
+  }
+}
+
+{
+  // Special Cake toggle, 2 clean traits: a Special Cake would guarantee the
+  // final (100% vs 60%) but that is less than double, so Vegetable's 2 eggs
+  // per bake win the waits and the step keeps the plain odds
+  const copies: Copies = new Map([
+    [lamball, [copy("a", "MALE", ["#1"])]],
+    [chikipi, [copy("b", "FEMALE", ["#2"])]],
+  ]);
+  const cake: Avoid = { specialCake: true };
+  const r = planTraits(["#1", "#2"], teaChild, copies, cake);
+  if (validatePlan("cake toggle: modest special edge", r, ["#1", "#2"], teaChild, copies, cake) && r.kind === "plan") {
+    check("sub-2x special edge keeps plain odds", Math.abs(r.steps[0].pKeep - 0.6) < 1e-9);
+    check("sub-2x special edge bakes Vegetable", r.steps[0].cake === "vegetable");
+  }
+
+  // same pairing without the toggle: plain odds, plain label
+  const r2 = planTraits(["#1", "#2"], teaChild, copies);
+  if (validatePlan("no cake toggle: plain", r2, ["#1", "#2"], teaChild, copies) && r2.kind === "plan")
+    check("plain merge stays labeled plain", r2.steps[0].cake === "plain");
+}
+
+{
+  // 4 clean traits: special turns a 10% covering roll into a guarantee,
+  // far past the 2x bar, so the Special Cake wins the final
+  const copies: Copies = new Map([
+    [lamball, [copy("a", "MALE", ["#1", "#2"])]],
+    [chikipi, [copy("b", "FEMALE", ["#3", "#4"])]],
+  ]);
+  const cake: Avoid = { specialCake: true };
+  const r = planTraits(["#1", "#2", "#3", "#4"], teaChild, copies, cake);
+  if (validatePlan("special cake: 4-trait final", r, ["#1", "#2", "#3", "#4"], teaChild, copies, cake) && r.kind === "plan") {
+    const st = r.steps[r.steps.length - 1];
+    check("4-trait final is guaranteed", Math.abs(st.pKeep - 1) < 1e-9, `pKeep=${st.pKeep}`);
+    check("4-trait final bakes a Special Cake", st.cake === "special");
+  }
+}
+
+{
+  // Special Cake with junk in the final pool: pool of 3 fits the forced
+  // pick, so the goal hatch is still a guarantee (extras are welcome there)
+  const copies: Copies = new Map([
+    [lamball, [copy("a", "MALE", ["#1", "Coward"])]],
+    [chikipi, [copy("b", "FEMALE", ["#2"])]],
+  ]);
+  const cake: Avoid = { specialCake: true };
+  const r = planTraits(["#1", "#2"], teaChild, copies, cake);
+  if (validatePlan("special cake: junky final", r, ["#1", "#2"], teaChild, copies, cake) && r.kind === "plan") {
+    const st = r.steps[r.steps.length - 1];
+    check("junky final pool <= 4 is guaranteed", Math.abs(st.pKeep - 1) < 1e-9, `pKeep=${st.pKeep}`);
+    check("junky final bakes a Special Cake", st.cake === "special");
+  }
+}
+
+{
+  // Special Cake never helps a junky intermediate below 4 traits: washes
+  // still price with a plain cake (the forced pick drags junk along)
+  const copies: Copies = new Map([[chikipi, [copy("a", "FEMALE", ["#1", "#2", "Coward"])]]]);
+  for (let i = 0; i < N; i += 7)
+    copies.set(i, [
+      ...(copies.get(i) ?? []),
+      copy(`m${i}`, "MALE", []),
+      copy(`f${i}`, "FEMALE", []),
+    ]);
+  const cake: Avoid = { specialCake: true };
+  const r = planTraits(["#1", "#2"], anubis, copies, cake);
+  if (validatePlan("special cake: junky carrier", r, ["#1", "#2"], anubis, copies, cake) && r.kind === "plan") {
+    check(
+      "junky sub-4 keepers never bake special",
+      r.steps.every((s) => s.final || s.junk === 0 || s.cake === "vegetable"),
+      `cakes: ${r.steps.map((s) => `${s.cake}/${s.junk}`).join(",")}`
+    );
+    const plain = planTraits(["#1", "#2"], anubis, copies);
+    check(
+      "special cakes never cost more eggs",
+      plain.kind === "plan" && r.totalEggs <= plain.totalEggs + 1e-9,
+      plain.kind === "plan" ? `${r.totalEggs} vs ${plain.totalEggs}` : plain.kind
+    );
   }
 }
 
@@ -638,8 +742,10 @@ for (let round = 0; round < ROUNDS; round++) {
     copies.set(s, list);
   }
   const target = Math.floor(rnd() * N);
-  const r = planTraits(desired, target, copies);
-  const r2 = planTraits(desired, target, copies);
+  const specialCake = rnd() < 0.5;
+  const opts: Avoid = { specialCake };
+  const r = planTraits(desired, target, copies, opts);
+  const r2 = planTraits(desired, target, copies, opts);
   if (JSON.stringify(r) !== JSON.stringify(r2)) {
     fuzzFail++;
     console.error(`FAIL fuzz ${round}: nondeterministic`);
@@ -647,7 +753,7 @@ for (let round = 0; round < ROUNDS; round++) {
   }
   if (r.kind === "plan") {
     const before = failures;
-    validatePlan(`fuzz ${round}`, r, desired, target, copies);
+    validatePlan(`fuzz ${round}`, r, desired, target, copies, opts);
     // avoid a copy the plan used: the replan must not use it
     const used: string[] = [];
     for (const st of r.steps)
@@ -655,7 +761,7 @@ for (let round = 0; round < ROUNDS; round++) {
         if (side.copyId !== undefined) used.push(`${side.species}:${side.copyId}`);
     if (used.length > 0) {
       const banned = used[Math.floor(rnd() * used.length)];
-      const avoid: Avoid = { avoidCopies: new Set([banned]) };
+      const avoid: Avoid = { avoidCopies: new Set([banned]), specialCake };
       const ra = planTraits(desired, target, copies, avoid);
       if (ra.kind === "plan") {
         const reused = ra.steps.some((st) =>

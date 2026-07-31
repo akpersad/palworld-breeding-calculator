@@ -1,4 +1,4 @@
-// Builds the app's compact dataset from the raw PalCalc v1.17.4 dumps in data/,
+// Builds the app's compact dataset from the raw PalCalc v1.18.3 dumps in data/,
 // plus the paldb.cc scrape (elements + partner skills, see fetch-paldb.mjs).
 //   node scripts/build-data.mjs
 // Outputs:

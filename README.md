@@ -10,7 +10,10 @@ every suggestion is gender-aware, because a pair of males breeds nothing.
 - **Find** — pick a target, see every parent pair, grouped: ready now / own both but wrong
   genders (with exactly which gender you're missing) / own one / own neither.
 - **Plan** — shortest breeding chain from your box to a target. Bred intermediates count as
-  either gender (re-hatch the egg); owned pals only count as the genders you have.
+  either gender (re-hatch the egg); owned pals only count as the genders you have. Every step
+  says which gender to keep and the expected eggs at that pairing (real per-species gender
+  odds, re-hatches included), with the plan's expected total up top; equally short routes are
+  broken toward the cheaper hatch.
 - **Traits** — funnel passive skills from the pals you own into a goal species. Declare the
   goal's desired traits once (named from the game list, or tracked unnamed; the same named
   passive on two pals fills one goal slot); every box copy that carries one becomes a carrier
@@ -22,9 +25,13 @@ every suggestion is gender-aware, because a pair of males breeds nothing.
   alternatives when you'd rather not use the suggested starters. Every pairing has a
   "Hatched it" checkpoint: log the child's real passives and gender, it joins your box, and
   the rest of the plan recalculates from it (including telling you when re-hatching beats
-  carrying a stray passive forward). The session (goal, desired traits, route choices)
-  persists per device (`src/lib/trait-store.ts`); the pals themselves live in the box and
-  sync. Design and invariants: `src/lib/trait-planner.ts` header and
+  carrying a stray passive forward). A "Special Cakes" toggle makes every pairing name the
+  wait-optimal cake next to its odds: Special Cake only where its forced 4-passive pass-down
+  more than doubles the plain odds (clean multi-trait hops), Vegetable Cake everywhere else
+  (identical odds to plain, but 2 eggs per bake halve the waits, so those lines also show
+  the cake count; junk-shedding steps can never benefit from a Special Cake at all). The session (goal, desired traits, route
+  choices, cake toggle) persists per device (`src/lib/trait-store.ts`); the pals themselves
+  live in the box and sync. Design and invariants: `src/lib/trait-planner.ts` header and
   `scripts/verify-trait-planner.mts`.
 - **Box** — mark owned pals per gender, with optional per-copy depth: every copy you own with
   its gender and full passive list, edited through "Copies & passives" on a pal's page or
@@ -48,8 +55,9 @@ every suggestion is gender-aware, because a pair of males breeds nothing.
 
 ## Data
 
-1.0 breeding data (v26) from [PalCalc](https://github.com/tylercamp/palcalc) release v1.17.4,
-datamined from the game files. Raw dumps live in `data/` (pinned inputs, committed);
+1.0 breeding data (v27) from [PalCalc](https://github.com/tylercamp/palcalc) release v1.18.3,
+datamined from the game files (audited against it 2026-07-31; v27 also carries the scraped
+`BreedingMechanics` inheritance weights that confirm the trait planner's constants). Raw dumps live in `data/` (pinned inputs, committed);
 `npm run data` regenerates `src/data/pals.json` (roster + gender ratios + a compact 299×299
 child matrix + the two gendered Katress/Wixen combos), `src/data/passives.json` (the 115
 standard passive skills for the Traits tab), the server-side dossier/directory datasets, and
@@ -89,8 +97,8 @@ them without touching Redis. `scripts/migrate-box.mts` copies the pre-accounts
 PostHog, armed only when `NEXT_PUBLIC_POSTHOG_KEY` is set at build time (Vercel env var;
 unset = every hook is a no-op). Events are identified by account username. Besides
 autocapture, the explicit signals: `tab_viewed`, `plan_viewed`, `trait_plan_viewed`,
-`trait_hatch_logged`, `trait_alts_viewed`, `trait_alt_picked`, `trait_reset`,
-`box_copies_saved`, `item_target_picked`, `settings_tabs_changed`.
+`trait_hatch_logged`, `trait_alts_viewed`, `trait_alt_picked`, `trait_cake_toggled`,
+`trait_reset`, `box_copies_saved`, `item_target_picked`, `settings_tabs_changed`.
 Traffic proxies through `/ingest` (rewrites in `next.config.ts`) so content blockers keep it;
 `/ingest` is exempt from the auth gate in `src/proxy.ts`, and must stay that way or the login
 page's own pageviews bounce to /login. Wrappers live in `src/lib/analytics.ts`, boot in
