@@ -499,8 +499,9 @@ export function TraitScreen() {
             {specialCake && (
               <p>
                 Cake picks compare waiting time: a Special Cake is only suggested where its
-                odds more than double the plain odds. Vegetable Cake pairings take half the
-                waits their egg count suggests, since each bake hatches 2 eggs.
+                odds more than double the plain odds. One Vegetable Cake hatches 2 eggs, so
+                those lines show the cake count, rounded up to whole cakes; Special Cakes
+                are one egg each.
               </p>
             )}
           </div>
@@ -798,6 +799,11 @@ function TraitStepCard({
                 </span>
               )}
               {pct}% per egg · ~{fmtEggs(step.eggs)} {step.eggs < 1.05 ? "egg" : "eggs"}
+              {/* only vegetable differs from 1 cake = 1 egg, so only it shows a
+                  count; rounded up, since you can't bake a fraction of a cake */}
+              {showCake &&
+                step.cake === "vegetable" &&
+                ` (${Math.ceil(step.eggs / 2)} ${Math.ceil(step.eggs / 2) === 1 ? "cake" : "cakes"})`}
               {step.junk > 0 && ` · ${step.junk} unwanted in the pool`}
             </span>
           </span>

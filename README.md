@@ -28,8 +28,8 @@ every suggestion is gender-aware, because a pair of males breeds nothing.
   carrying a stray passive forward). A "Special Cakes" toggle makes every pairing name the
   wait-optimal cake next to its odds: Special Cake only where its forced 4-passive pass-down
   more than doubles the plain odds (clean multi-trait hops), Vegetable Cake everywhere else
-  (identical odds to plain, but 2 eggs per bake halve the waits; junk-shedding steps can
-  never benefit from a Special Cake at all). The session (goal, desired traits, route
+  (identical odds to plain, but 2 eggs per bake halve the waits, so those lines also show
+  the cake count; junk-shedding steps can never benefit from a Special Cake at all). The session (goal, desired traits, route
   choices, cake toggle) persists per device (`src/lib/trait-store.ts`); the pals themselves
   live in the box and sync. Design and invariants: `src/lib/trait-planner.ts` header and
   `scripts/verify-trait-planner.mts`.
