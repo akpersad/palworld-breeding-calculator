@@ -473,6 +473,7 @@ export function TraitScreen() {
                 index={i}
                 targetIdx={target.idx}
                 traitKeys={result.traitKeys}
+                showCake={specialCake}
                 onHatched={() => openHatch(st, result.traitKeys)}
                 onEditPal={(species) => setEditPal(PALS[species])}
               />
@@ -721,6 +722,7 @@ function TraitStepCard({
   index,
   targetIdx,
   traitKeys,
+  showCake,
   onHatched,
   onEditPal,
 }: {
@@ -728,6 +730,8 @@ function TraitStepCard({
   index: number;
   targetIdx: number;
   traitKeys: string[];
+  /** cake choice is live: say on every pairing which cake to bake */
+  showCake: boolean;
   onHatched: () => void;
   onEditPal: (species: number) => void;
 }) {
@@ -779,12 +783,13 @@ function TraitStepCard({
           </span>
           <span className="flex flex-wrap items-center gap-1">
             <TraitChips bits={step.childTraitBits} traitKeys={traitKeys} />
-            {step.cake === "special" && (
-              <span className="shrink-0 text-[11px] font-semibold text-accent bg-accent-soft rounded-full px-2 py-0.5">
-                Special Cake
-              </span>
-            )}
             <span className="tnum text-xs text-ink-muted">
+              {showCake && (
+                <span className={step.cake === "special" ? "font-semibold text-accent" : undefined}>
+                  {step.cake === "special" ? "Special Cake" : "Plain Cake"}
+                  {" · "}
+                </span>
+              )}
               {pct}% per egg · ~{fmtEggs(step.eggs)} {step.eggs < 1.05 ? "egg" : "eggs"}
               {step.junk > 0 && ` · ${step.junk} unwanted in the pool`}
             </span>

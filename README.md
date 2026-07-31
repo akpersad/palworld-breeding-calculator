@@ -27,8 +27,8 @@ every suggestion is gender-aware, because a pair of males breeds nothing.
   the rest of the plan recalculates from it (including telling you when re-hatching beats
   carrying a stray passive forward). A "Special Cakes" toggle prices every pairing at
   whichever cake is cheaper for its pool (a Special Cake passes on 4 passives from the
-  parents, so clean pairings become guarantees while junk-shedding steps stay plain-cake)
-  and labels the steps that should bake one. The session (goal, desired traits, route
+  parents, so clean pairings become guarantees while junk-shedding steps stay plain-cake);
+  with the toggle on, every pairing says which cake to bake next to its odds. The session (goal, desired traits, route
   choices, cake toggle) persists per device (`src/lib/trait-store.ts`); the pals themselves
   live in the box and sync. Design and invariants: `src/lib/trait-planner.ts` header and
   `scripts/verify-trait-planner.mts`.

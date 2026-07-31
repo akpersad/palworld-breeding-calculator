@@ -181,7 +181,8 @@ debunked-leaning (single low-quality source vs PalCalc's scraped
 `MaxTotalPassives = 4`), so no per-copy cap field was needed. Implementation:
 a "Special Cakes" toggle on the Traits tab (persisted in the session store);
 when on, every pairing prices at whichever cake is cheaper for its pool
-(`max` of the two models) and the step is labeled with the winner. Forced-4
+(`max` of the two models) and states which cake to bake in its odds line
+(plain steps say so too, so "no label" can't be misread). Forced-4
 makes a clean pool a guaranteed keeper (4 desired: 100% vs 4% plain) but can
 never hatch a clean sub-4 keeper from a junky pool, so wash steps correctly
 stay plain-cake — this is why the toggle is effectively per-step, as the
