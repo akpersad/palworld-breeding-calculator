@@ -171,6 +171,23 @@ paldb.cc before hardcoding. Constants live where the existing ones do
 (`src/lib/trait-planner.ts`); `scripts/verify-trait-planner.mts` gains a
 cake dimension.
 
+**Shipped (2026-07-31, Special Cake mode):** research first (see the model
+notes in the `trait-planner.ts` header): forced-4-from-pool is the best
+available model (datamine-attributed via palmods' read of
+`DA_BreedingItemEffectData`, not independently confirmed; PalCalc doesn't
+model cakes at all, issue #208 open), and the "passive cap 6" claim is
+debunked-leaning (single low-quality source vs PalCalc's scraped
+`MaxTotalPassives = 4`), so no per-copy cap field was needed. Implementation:
+a "Special Cakes" toggle on the Traits tab (persisted in the session store);
+when on, every pairing prices at whichever cake is cheaper for its pool
+(`max` of the two models) and the step is labeled with the winner. Forced-4
+makes a clean pool a guaranteed keeper (4 desired: 100% vs 4% plain) but can
+never hatch a clean sub-4 keeper from a junky pool, so wash steps correctly
+stay plain-cake — this is why the toggle is effectively per-step, as the
+original sketch wanted. Vegetable Cake (2 eggs/cake, odds unchanged) is a
+costing concern deferred to 6.4; Mushroom/Extravagant (IV + mutation) wait
+on 1.9/1.10.
+
 ### 1.8 Expected-time pricing (eggs → hours)
 **Value: medium-high / Effort: medium / Research: verify 1.0 incubation presets**
 

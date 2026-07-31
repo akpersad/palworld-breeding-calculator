@@ -66,7 +66,7 @@ function toPlannerAvoid(avoidSpecies: readonly string[], avoidCopies: readonly s
 }
 
 export function TraitScreen() {
-  const { target, desired, hatched, avoidSpecies, avoidCopies } = useTraitState();
+  const { target, desired, hatched, avoidSpecies, avoidCopies, specialCake } = useTraitState();
   const [picking, setPicking] = useState<"target" | "carrier" | null>(null);
   const [pickingTrait, setPickingTrait] = useState(false);
   const [editPal, setEditPal] = useState<Pal | null>(null);
@@ -85,8 +85,8 @@ export function TraitScreen() {
 
   const result = useMemo(() => {
     if (!target || desired.length === 0) return null;
-    return planTraits(desired, target.idx, copiesMap, plannerAvoid);
-  }, [target, desired, copiesMap, plannerAvoid]);
+    return planTraits(desired, target.idx, copiesMap, { ...plannerAvoid, specialCake });
+  }, [target, desired, copiesMap, plannerAvoid, specialCake]);
 
   useEffect(() => {
     if (!result || !target) return;
@@ -95,8 +95,9 @@ export function TraitScreen() {
       goal: target.name,
       traits: desired.length,
       steps: result.kind === "plan" ? result.steps.length : 0,
+      specialCake,
     });
-  }, [result, target, desired.length]);
+  }, [result, target, desired.length, specialCake]);
 
   // hatched copies resolved against the box (a copy can be edited or removed there)
   const hatchedRows = useMemo(
@@ -199,7 +200,10 @@ export function TraitScreen() {
         else if (p.kind === "partner" && p.owned) avSp.add(internal);
       }
       if (avSp.size + avCp.size === before) break; // nothing left to steer around
-      const r = planTraits(desired, target.idx, copiesMap, toPlannerAvoid([...avSp], [...avCp]));
+      const r = planTraits(desired, target.idx, copiesMap, {
+        ...toPlannerAvoid([...avSp], [...avCp]),
+        specialCake,
+      });
       if (r.kind !== "plan") break;
       out.push({
         a: r.steps[0].a,
@@ -297,6 +301,30 @@ export function TraitScreen() {
           <p className="px-1 text-xs text-ink-muted">
             Add up to 4 passive skills the goal pal should end up with.
           </p>
+        )}
+        {desired.length > 0 && (
+          <div className="flex items-center gap-2 px-1">
+            <button
+              role="switch"
+              aria-checked={specialCake}
+              onClick={() => {
+                updateTraitState((s) => ({ ...s, specialCake: !s.specialCake }));
+                track("trait_cake_toggled", { on: !specialCake });
+              }}
+              className={`pressable shrink-0 text-xs font-semibold rounded-full px-2.5 py-1 ${
+                specialCake
+                  ? "bg-accent text-white"
+                  : "bg-surface border border-line text-ink-muted"
+              }`}
+            >
+              Special Cakes: {specialCake ? "on" : "off"}
+            </button>
+            <span className="text-xs text-ink-muted">
+              {specialCake
+                ? "Each pairing bakes whichever cake gives better odds."
+                : "Turn on if you can craft them (tech 74)."}
+            </span>
+          </div>
         )}
       </div>
 
@@ -751,6 +779,11 @@ function TraitStepCard({
           </span>
           <span className="flex flex-wrap items-center gap-1">
             <TraitChips bits={step.childTraitBits} traitKeys={traitKeys} />
+            {step.cake === "special" && (
+              <span className="shrink-0 text-[11px] font-semibold text-accent bg-accent-soft rounded-full px-2 py-0.5">
+                Special Cake
+              </span>
+            )}
             <span className="tnum text-xs text-ink-muted">
               {pct}% per egg · ~{fmtEggs(step.eggs)} {step.eggs < 1.05 ? "egg" : "eggs"}
               {step.junk > 0 && ` · ${step.junk} unwanted in the pool`}

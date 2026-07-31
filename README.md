@@ -25,9 +25,12 @@ every suggestion is gender-aware, because a pair of males breeds nothing.
   alternatives when you'd rather not use the suggested starters. Every pairing has a
   "Hatched it" checkpoint: log the child's real passives and gender, it joins your box, and
   the rest of the plan recalculates from it (including telling you when re-hatching beats
-  carrying a stray passive forward). The session (goal, desired traits, route choices)
-  persists per device (`src/lib/trait-store.ts`); the pals themselves live in the box and
-  sync. Design and invariants: `src/lib/trait-planner.ts` header and
+  carrying a stray passive forward). A "Special Cakes" toggle prices every pairing at
+  whichever cake is cheaper for its pool (a Special Cake passes on 4 passives from the
+  parents, so clean pairings become guarantees while junk-shedding steps stay plain-cake)
+  and labels the steps that should bake one. The session (goal, desired traits, route
+  choices, cake toggle) persists per device (`src/lib/trait-store.ts`); the pals themselves
+  live in the box and sync. Design and invariants: `src/lib/trait-planner.ts` header and
   `scripts/verify-trait-planner.mts`.
 - **Box** — mark owned pals per gender, with optional per-copy depth: every copy you own with
   its gender and full passive list, edited through "Copies & passives" on a pal's page or
@@ -92,8 +95,8 @@ them without touching Redis. `scripts/migrate-box.mts` copies the pre-accounts
 PostHog, armed only when `NEXT_PUBLIC_POSTHOG_KEY` is set at build time (Vercel env var;
 unset = every hook is a no-op). Events are identified by account username. Besides
 autocapture, the explicit signals: `tab_viewed`, `plan_viewed`, `trait_plan_viewed`,
-`trait_hatch_logged`, `trait_alts_viewed`, `trait_alt_picked`, `trait_reset`,
-`box_copies_saved`, `item_target_picked`, `settings_tabs_changed`.
+`trait_hatch_logged`, `trait_alts_viewed`, `trait_alt_picked`, `trait_cake_toggled`,
+`trait_reset`, `box_copies_saved`, `item_target_picked`, `settings_tabs_changed`.
 Traffic proxies through `/ingest` (rewrites in `next.config.ts`) so content blockers keep it;
 `/ingest` is exempt from the auth gate in `src/proxy.ts`, and must stay that way or the login
 page's own pageviews bounce to /login. Wrappers live in `src/lib/analytics.ts`, boot in

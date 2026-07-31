@@ -182,6 +182,8 @@ export interface TraitStep {
   pKeep: number;
   /** expected eggs at this pairing for one keeper, gender re-hatches excluded */
   eggs: number;
+  /** the cake that prices this pairing best (always "plain" unless enabled) */
+  cake: "plain" | "special";
   final: boolean;
 }
 
@@ -354,6 +356,15 @@ export function planTraits(
   traitKeys.forEach((k, i) => namedIndex.set(k, i));
   const CHILD = getChildTable();
   const FULL = (1 << T) - 1;
+
+  // With Special Cakes on hand, every pairing bakes whichever cake gives the
+  // better odds for its pool (special wins clean multi-trait hops outright;
+  // plain remains the only way to wash junk out below 4 desired traits).
+  const special = opts?.specialCake === true;
+  const pkExact = (D: number, J: number): number =>
+    special ? Math.max(pKeepExact(D, J), pKeepExactSpecial(D, J)) : pKeepExact(D, J);
+  const pkFinal = (D: number, J: number): number =>
+    special ? Math.max(pKeepFinal(D, J), pKeepFinalSpecial(D, J)) : pKeepFinal(D, J);
 
   const junkOf = (list: readonly string[]): JunkLoad | null => {
     const names = list.filter((p) => !namedIndex.has(p));
@@ -574,7 +585,7 @@ export function planTraits(
   // and lenient orderings diverge as soon as pools differ in junk.
   const goal = { cost: Infinity, pre: Infinity, p: 0, steps: 0, fromA: -1, fromB: -1 };
   const tryGoal = (pre: number, J: number, steps: number, fromA: number, fromB: number) => {
-    const p = pKeepFinal(T, J);
+    const p = pkFinal(T, J);
     if (p <= 0) return;
     const cost = pre + 1 / p;
     if (cost > goal.cost || (cost === goal.cost && steps >= goal.steps)) return;
@@ -618,7 +629,7 @@ export function planTraits(
     const L = layers[mask];
     const D = traitCount(mask);
     const J = junkCount(a.junk, b.junk);
-    const pKeep = pKeepExact(D, J);
+    const pKeep = pkExact(D, J);
     const steps = a.steps + b.steps + 1;
     const c = CHILD[a.species * N + b.species];
     if (c !== NONE) {
@@ -669,7 +680,7 @@ export function planTraits(
     ) => {
       const pm = pMale(f);
       const J = junkCount(car.junk, load);
-      const pKeep = pKeepExact(D, J);
+      const pKeep = pkExact(D, J);
       const c = CHILD[base + f];
       if (c !== NONE) {
         const isGoal = mask === FULL && c === target;
@@ -741,7 +752,7 @@ export function planTraits(
   for (const mask of masksByPop) {
     const L = layers[mask];
     const D = traitCount(mask);
-    const pKeepClean = pKeepExact(D, 0);
+    const pKeepClean = pkExact(D, 0);
 
     // merges of two strictly smaller node layers: both sides junk-free, so
     // the clean pKeep holds across the whole double loop
@@ -946,7 +957,16 @@ export function planTraits(
       if (side.kind === "partner" && !side.owned) missingPartners.add(side.species);
     const D = traitCount(mask);
     const J = junkCount(A.load, B.load);
-    const pKeep = final ? pKeepFinal(D, J) : pKeepExact(D, J);
+    const pPlain = final ? pKeepFinal(D, J) : pKeepExact(D, J);
+    const pSpecial = special
+      ? final
+        ? pKeepFinalSpecial(D, J)
+        : pKeepExactSpecial(D, J)
+      : 0;
+    // ties bake the plain cake (no reason to spend a Special Cake for equal
+    // odds); the epsilon absorbs float noise like the 0.4+0.3+0.2+0.1 sum
+    const useSpecial = pSpecial > pPlain + 1e-12;
+    const pKeep = Math.max(pPlain, pSpecial);
     steps.push({
       a: A.p,
       b: B.p,
@@ -956,6 +976,7 @@ export function planTraits(
       junk: J,
       pKeep,
       eggs: 1 / pKeep,
+      cake: useSpecial ? "special" : "plain",
       final,
     });
   };
