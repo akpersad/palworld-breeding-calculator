@@ -54,6 +54,7 @@ export function stepMinutes(eggs: number, child: Pal, settingHours: number): num
 /** "~40 min", "~3.2 h", "~2 d 5 h": coarse on purpose, these are estimates. */
 export function fmtDuration(minutes: number): string {
   if (!Number.isFinite(minutes)) return "forever";
+  if (minutes < 0.5) return "instant"; // a 0-incubation world setting
   if (minutes < 90) return `~${Math.max(1, Math.round(minutes))} min`;
   const hours = minutes / 60;
   if (hours < 10) return `~${hours.toFixed(1).replace(/\.0$/, "")} h`;

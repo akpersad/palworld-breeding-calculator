@@ -146,7 +146,7 @@ export function SettingsScreen({ openTab }: { openTab: (tab: TabId) => void }) {
           <input
             type="number"
             inputMode="decimal"
-            min={0.1}
+            min={0}
             max={240}
             value={hoursDraft ?? String(eggHours)}
             onChange={(e) => setHoursDraft(e.target.value)}
@@ -159,8 +159,9 @@ export function SettingsScreen({ openTab }: { openTab: (tab: TabId) => void }) {
           />
         </div>
         <p className="text-sm text-ink-muted mt-2">
-          The game&apos;s default is {DEFAULT_EGG_HOURS}. Large Eggs take half of it, regular eggs
-          a twelfth. Estimates assume the incubator is kept comfortable, which doubles the speed.
+          The game&apos;s default is {DEFAULT_EGG_HOURS}; 0 means eggs hatch instantly. Large Eggs
+          take half of it, regular eggs a twelfth. Estimates assume the incubator is kept
+          comfortable, which doubles the speed.
         </p>
       </section>
     </div>

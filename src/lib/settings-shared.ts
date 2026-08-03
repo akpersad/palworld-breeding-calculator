@@ -25,9 +25,9 @@ export const DEFAULT_TABS: readonly TabId[] = [
   "pals",
 ];
 
-/** The in-game world setting "Time (h) to Incubate Massive Egg" (0.1-240). */
+/** The in-game world setting "Time (h) to Incubate Massive Egg" (0-240; 0 = instant). */
 export const DEFAULT_EGG_HOURS = 72;
-const MIN_EGG_HOURS = 0.1;
+const MIN_EGG_HOURS = 0;
 const MAX_EGG_HOURS = 240;
 
 export interface SettingsData {
