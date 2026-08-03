@@ -483,8 +483,9 @@ export function TraitScreen() {
         <EmptyState title="Move traits, not just species">
           Pick the pal the traits should end up in and the passive skills you want it to carry.
           Then enter the pals you own, all their passives included, and Hatchery charts the
-          lineage with honest odds at every pairing. It picks the most efficient copy you have,
-          and copies you haven&apos;t entered are assumed to carry 2 ride-along passives.
+          lineage with honest odds at every pairing. It picks the most efficient copy you have.
+          Copies you haven&apos;t entered, and partners bred fresh along the way, are assumed to
+          carry 2 ride-along passives.
         </EmptyState>
       )}
 
@@ -584,10 +585,12 @@ export function TraitScreen() {
                 " Marked IV floors are part of keeping too: the odds already include hatching until the stats land."}
             </p>
             <p>
-              Odds count every passive on the copies you&apos;ve entered, and pals without
-              passives entered are assumed to carry 2 ride-alongs. Tap edit on any pal in the
-              plan, even one it breeds along the way, to note what you really have; the plan
-              picks the most efficient copies.
+              Odds count every passive on the copies you&apos;ve entered. Pals without passives
+              entered, and partners the plan breeds fresh, are assumed to carry 2 ride-alongs,
+              so a pal you actually hatched never loses to one that only exists on paper. Tap
+              edit on any pal in the plan, even one it breeds along the way, to note what you
+              really have; entering a hatch with 2 or fewer extras keeps the route and sharpens
+              its odds.
             </p>
             <p>
               After each hatch, tap &ldquo;Hatched it&rdquo; on that pairing and log what you

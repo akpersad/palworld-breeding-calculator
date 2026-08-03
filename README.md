@@ -23,8 +23,10 @@ every suggestion is gender-aware, because a pair of males breeds nothing.
   goal's desired traits once (named from the game list, or tracked unnamed; the same named
   passive on two pals fills one goal slot); every box copy that carries one becomes a carrier
   automatically. A copy's other passives ride along, dilute the inheritance pool, and the odds
-  price that honestly; copies whose passives aren't entered yet are assumed to carry 2
-  ride-alongs, so an unentered pal never looks artificially cheaper than a cataloged one. Per
+  price that honestly; copies whose passives aren't entered yet, and plain partners the plan
+  breeds fresh, are assumed to carry 2 ride-alongs, so a pal that only exists on paper never
+  looks artificially cheaper than one you actually hatched and entered (logging a hatch with
+  junk at or below the assumption keeps the route rather than rerouting it). Per
   pairing the plan picks the most efficient copy you own (and says which), pal data is entered
   through a staged copy editor that only replans on Save, and "Other routes" offers ranked
   alternatives when you'd rather not use the suggested starters. Every pairing has a
