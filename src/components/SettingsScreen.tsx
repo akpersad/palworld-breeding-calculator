@@ -29,7 +29,7 @@ function Arrow({ dir }: { dir: "up" | "down" }) {
   );
 }
 
-export function SettingsScreen() {
+export function SettingsScreen({ openTab }: { openTab: (tab: TabId) => void }) {
   const { tabs, eggHours } = useSettings();
   // Draft while typing, committed on blur/enter so half-typed numbers don't
   // clamp underfoot; null = not editing, show the stored value.
@@ -60,20 +60,26 @@ export function SettingsScreen() {
     const meta = TAB_META[id];
     return (
       <li key={id} className="flex items-center gap-3 px-3 py-2 min-h-[56px] not-first:border-t not-first:border-line">
-        <svg
-          viewBox="0 0 24 24"
-          className={`w-6 h-6 shrink-0 ${i < NAV_SLOTS ? "text-accent" : "text-ink-muted"}`}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+        <button
+          onClick={() => openTab(id)}
+          aria-label={`Open ${meta.label}`}
+          className="pressable flex items-center gap-3 flex-1 min-w-0 text-left"
         >
-          {meta.icon}
-        </svg>
-        <span className={`flex-1 font-medium ${i < NAV_SLOTS ? "" : "text-ink-muted"}`}>
-          {meta.label}
-        </span>
+          <svg
+            viewBox="0 0 24 24"
+            className={`w-6 h-6 shrink-0 ${i < NAV_SLOTS ? "text-accent" : "text-ink-muted"}`}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            {meta.icon}
+          </svg>
+          <span className={`flex-1 truncate font-medium ${i < NAV_SLOTS ? "" : "text-ink-muted"}`}>
+            {meta.label}
+          </span>
+        </button>
         <button
           onClick={() => move(i, -1)}
           disabled={i === 0}
@@ -100,7 +106,8 @@ export function SettingsScreen() {
         <h2 className="text-xl font-semibold mb-1">Bottom navigation</h2>
         <p className="text-sm text-ink-muted mb-3">
           The first {NAV_SLOTS} tabs show in the bottom bar, in this order. Settings always keeps
-          the last spot. Synced to your account.
+          the last spot. Tap any tab here to open it, hidden ones included; the bar is just the
+          shortcut. Synced to your account.
         </p>
         <ul className="rounded-(--radius-card) bg-surface border border-line">
           {tabs.slice(0, NAV_SLOTS).map((id, i) => row(id, i))}

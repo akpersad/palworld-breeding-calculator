@@ -58,8 +58,9 @@ every suggestion is gender-aware, because a pair of males breeds nothing.
   persists per device. Math and the tree/totals distinction: `src/lib/crafting.ts` header;
   checks: `scripts/verify-crafting.mts`.
 - **Settings** — always the sixth tab. The bottom nav shows five of the seven tabs above;
-  one ordered list picks which five and their order (rows below the divider are hidden but
-  their screens stay reachable). Default: Breed · Plan · Traits · Box · Items. Also holds
+  one ordered list picks which five and their order, and tapping any row opens that tab
+  directly, so tabs below the divider stay one tap away (the nav is just the shortcut).
+  Default: Breed · Plan · Traits · Box · Items. Also holds
   the world's incubation setting ("Time (h) to Incubate Massive Egg", default 72), which
   drives every time estimate. Synced to the account (`/api/settings`, last-write-wins like
   the box).

@@ -191,6 +191,13 @@ try {
   if ((await navLabels())[1] !== firstTab) fail("tab order did not sync back");
   console.log("ok: settings reorder syncs to the account");
 
+  // 11b. Hidden tabs open straight from the Settings list (the nav is just
+  // a shortcut): Find is below the divider by default, tap its row.
+  await nav.getByText("Settings").click();
+  await page.getByRole("button", { name: "Open Find" }).click();
+  await page.getByRole("heading", { name: "Find", exact: true }).waitFor();
+  console.log("ok: hidden tab opens from the settings list");
+
   // 12. Plan tab: pin a one-step plan (Lamball ♂ × Chikipi ♀ → Teafant),
   // check the step off, add the child to the box in one tap, and see the
   // checklist progress survive a local wipe (pulled from the account).
