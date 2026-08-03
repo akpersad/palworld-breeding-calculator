@@ -22,6 +22,21 @@ const extras = JSON.parse(fs.readFileSync(path.join(root, "data/paldb-extras.jso
 
 const ELEMENT_NAMES = db.Elements.map((e) => e.Name);
 
+// Egg item name stem by the pal's PRIMARY element ("Huge <stem> Egg" etc.).
+// Verified against paldb.cc pal pages 2026-08-03: dual-element pals take the
+// first element (Chillet Ice/Dragon → Frozen Egg, Penking Water/Ice → Damp).
+const EGG_STEMS = {
+  Neutral: "Common",
+  Fire: "Scorching",
+  Water: "Damp",
+  Grass: "Verdant",
+  Electric: "Electric",
+  Ice: "Frozen",
+  Ground: "Rocky",
+  Dark: "Dark",
+  Dragon: "Dragon",
+};
+
 const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
 // Sort: numbered paldex first (base before variants), Terraria pals (dex >= 10000) last.
@@ -105,6 +120,13 @@ const out = {
     male: db.BreedingGenderProbability[p.InternalName].MALE,
     // in-game rarity tier: 1-10, 20 for legendaries
     rarity: p.Rarity,
+    // egg name stem from the primary element; size derives from rarity at
+    // runtime (src/lib/hatch.ts)
+    egg: (() => {
+      const stem = EGG_STEMS[extras[p.InternalName]?.elements?.[0]];
+      if (!stem) throw new Error(`no egg stem for ${p.Name}`);
+      return stem;
+    })(),
     // cosmetic duplicate of Gumoss; selectable as owned, hidden from results
     dup: p.InternalName === "PlantSlime_Flower" || undefined,
   })),

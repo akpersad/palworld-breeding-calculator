@@ -126,7 +126,7 @@ export function AppShell() {
         )}
         {mounted("settings") && (
           <div hidden={tab !== "settings"}>
-            <SettingsScreen />
+            <SettingsScreen openTab={setTab} />
           </div>
         )}
       </main>

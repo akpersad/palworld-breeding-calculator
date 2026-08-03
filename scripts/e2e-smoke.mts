@@ -7,7 +7,9 @@
  *
  * Covers: gate redirect, invite-code signup, box toggle syncing to the
  * server, a fresh browser state pulling it back, sign out, wrong password,
- * wrong invite, sign back in, and a second account getting an empty box.
+ * wrong invite, sign back in, a second account getting an empty box, the
+ * Items and Settings tabs, and the Plan tab's pinned checklist (pin, check
+ * a step, one-tap add-to-box, progress syncing to the account).
  */
 import { spawn } from "node:child_process";
 import { chromium, type Locator, type Page } from "playwright";
@@ -188,6 +190,45 @@ try {
   await page.waitForTimeout(1500); // let the pull land
   if ((await navLabels())[1] !== firstTab) fail("tab order did not sync back");
   console.log("ok: settings reorder syncs to the account");
+
+  // 11b. Hidden tabs open straight from the Settings list (the nav is just
+  // a shortcut): Find is below the divider by default, tap its row.
+  await nav.getByText("Settings").click();
+  await page.getByRole("button", { name: "Open Find" }).click();
+  await page.getByRole("heading", { name: "Find", exact: true }).waitFor();
+  console.log("ok: hidden tab opens from the settings list");
+
+  // 12. Plan tab: pin a one-step plan (Lamball ♂ × Chikipi ♀ → Teafant),
+  // check the step off, add the child to the box in one tap, and see the
+  // checklist progress survive a local wipe (pulled from the account).
+  await openBoxTab(page);
+  const search = page.getByRole("searchbox", { name: "Search pals" });
+  await search.fill("Lamball");
+  await page.getByRole("button", { name: "Male Lamball" }).first().click();
+  await search.fill("Chikipi");
+  await page.getByRole("button", { name: "Female Chikipi" }).first().click();
+  await nav.getByText("Plan").click();
+  await page.getByRole("button", { name: /Which pal do you want/ }).click();
+  await page.getByRole("searchbox", { name: "Search pals" }).last().fill("Teafant");
+  await page.getByRole("button", { name: /Teafant/ }).last().click();
+  await page.getByText("eggs expected", { exact: false }).waitFor();
+  await page.getByText("Damp Egg", { exact: false }).first().waitFor();
+  console.log("ok: plan renders egg + time annotations");
+  await page.getByRole("button", { name: "Pin plan" }).click();
+  await page.getByText("Pinned plans").waitFor();
+  await page.getByText("0 of 1 steps done", { exact: false }).click(); // expand the card
+  await page.getByRole("checkbox", { name: "Step done: breed Teafant" }).click();
+  const addChip = page.getByRole("button", { name: /^Add ♂ Teafant to box$/ });
+  await addChip.click();
+  await addChip.waitFor({ state: "detached" }); // gender now in the box, chip gone
+  console.log("ok: pinned checklist checks off and adds the child to the box");
+  await page.waitForTimeout(2500); // let the debounced pins + box pushes flush
+  await page.evaluate(() => window.localStorage.clear());
+  await page.reload();
+  await page.waitForTimeout(1500); // let the pull land
+  await nav.getByText("Plan").click();
+  await page.getByText("1 of 1 steps done", { exact: false }).waitFor();
+  console.log("ok: pinned plan progress syncs to the account");
 
   await browser.close();
   console.log("\nsmoke passed");

@@ -14,6 +14,8 @@ export interface Pal {
   male: number;
   /** in-game rarity tier: 1-10, 20 for legendaries */
   rarity: number;
+  /** egg name stem from the primary element (e.g. "Damp" → "Large Damp Egg") */
+  egg: string;
   /** cosmetic duplicate (Gumoss Special): selectable as owned, hidden from results */
   dup?: boolean;
 }

@@ -17,7 +17,11 @@
  *    enabled, each step bakes the wait-optimal cake: Special only when its
  *    odds more than double the plain odds (a Vegetable Cake's 2 eggs per
  *    bake cover anything short of that), Vegetable otherwise, and pKeep is
- *    the chosen cake's odds.
+ *    the chosen cake's odds. With ivGoals set, each floor in the child's
+ *    bits multiplies pKeep by the IV roll for the parents' carry count
+ *    (5/9 + luck both, 5/18 + luck one, luck alone neither, luck =
+ *    (4/9)(101-min)/101), and child bits may exceed the parents' union by
+ *    iv bits only (lucky-reroll bootstrap).
  * 5. Odds sanity: pKeep in (0,1], eggs and totals finite and >= 1 per step.
  * 6. Avoids: species/copies passed via `avoid` never appear in the plan.
  * 7. Determinism: same inputs, same plan.
@@ -90,12 +94,19 @@ interface Avoid {
   avoidSpecies?: ReadonlySet<number>;
   avoidCopies?: ReadonlySet<string>;
   specialCake?: boolean;
+  ivGoals?: Partial<Record<"h" | "a" | "d", number>>;
 }
 
-const copy = (id: string, gender: Gender, passives: string[] | null): OwnedCopy => ({
+const copy = (
+  id: string,
+  gender: Gender,
+  passives: string[] | null,
+  iv?: { h?: number; a?: number; d?: number }
+): OwnedCopy => ({
   id,
   gender,
   passives,
+  ...(iv ? { iv } : {}),
 });
 
 /** Multisets equal, order-free (nulls compare as a sentinel). */
@@ -138,19 +149,52 @@ function validatePlan(
     return bits;
   };
 
-  // Mirror the planner's classification: excluded copies vanish; a cataloged
-  // copy with a desired passive is a source; everything else is a partner
-  // candidate, its junk assumed when uncataloged.
+  // Independent IV-goal model: floors are bits after the passive bits; per
+  // floor the pKeep multiplier is carry2 = 5/9 + luck, carry1 = 5/18 + luck,
+  // carry0 = luck, with luck = (4/9) * (101-min)/101 (a reroll clearing it).
+  const ivKeys: { stat: "h" | "a" | "d"; min: number }[] = [];
+  for (const stat of ["h", "a", "d"] as const) {
+    const min = avoid?.ivGoals?.[stat];
+    if (typeof min === "number" && min > 0)
+      ivKeys.push({ stat, min: Math.min(100, Math.max(1, Math.round(min))) });
+  }
+  const TB = T + ivKeys.length;
+  const FULLBITS = (1 << TB) - 1;
+  const PASSIVE_MASK = (1 << T) - 1;
+  const ivBitsOf = (c: OwnedCopy): number => {
+    let bits = 0;
+    ivKeys.forEach((g, i) => {
+      const v = c.iv?.[g.stat];
+      if (typeof v === "number" && v >= g.min) bits |= 1 << (T + i);
+    });
+    return bits;
+  };
+  const ivFactor = (mask: number, aBits: number, bBits: number): number => {
+    let f = 1;
+    ivKeys.forEach((g, i) => {
+      const bit = 1 << (T + i);
+      if (!(mask & bit)) return;
+      const luck = (4 / 9) * ((101 - g.min) / 101);
+      const carry = (aBits & bit ? 1 : 0) + (bBits & bit ? 1 : 0);
+      f *= carry === 2 ? 5 / 9 + luck : carry === 1 ? 5 / 18 + luck : luck;
+    });
+    return f;
+  };
+
+  // Mirror the planner's classification: excluded copies vanish; a copy with
+  // a desired passive OR a met IV floor is a source; everything else is a
+  // partner candidate, its junk assumed when uncataloged.
   const excluded = (s: number, c: OwnedCopy) =>
     (avoid?.avoidSpecies?.has(s) ?? false) || (avoid?.avoidCopies?.has(`${s}:${c.id}`) ?? false);
   const isSource = (c: OwnedCopy) =>
-    c.passives !== null && c.passives.some((p) => traitSet.has(p));
+    (c.passives !== null && c.passives.some((p) => traitSet.has(p))) || ivBitsOf(c) !== 0;
   const boxAvail = new Uint8Array(N);
   const chainAvail = new Uint8Array(N);
   interface Pick {
     id: string;
     eff: number;
     cat: boolean;
+    ivSum: number;
     junk: (string | null)[];
   }
   const best = new Map<string, Pick>(); // `${species}:${M|F}` -> cheapest partner copy
@@ -166,10 +210,11 @@ function validatePlan(
         ? c.passives!.filter((p) => !traitSet.has(p))
         : Array<null>(ASSUMED_PASSIVES).fill(null);
       const eff = junk.length;
+      const ivSum = (c.iv?.h ?? 0) + (c.iv?.a ?? 0) + (c.iv?.d ?? 0);
       const key = `${s}:${c.gender}`;
       const cur = best.get(key);
-      if (!cur || eff < cur.eff || (eff === cur.eff && cat && !cur.cat))
-        best.set(key, { id: c.id, eff, cat, junk });
+      if (!cur || eff < cur.eff || (eff === cur.eff && (cat !== cur.cat ? cat : ivSum > cur.ivSum)))
+        best.set(key, { id: c.id, eff, cat, ivSum, junk });
     }
   }
 
@@ -187,7 +232,11 @@ function validatePlan(
   const expectedJunk = (side: TraitParent): (string | null)[] => {
     if (side.kind === "holder") {
       const c = copies.get(side.species)?.find((x) => x.id === side.copyId);
-      return c?.passives ? c.passives.filter((p) => !traitSet.has(p)) : [];
+      if (!c) return [];
+      // an iv-only source can be uncataloged: its junk is assumed
+      return c.passives
+        ? c.passives.filter((p) => !traitSet.has(p))
+        : Array<null>(ASSUMED_PASSIVES).fill(null);
     }
     if (side.kind === "partner") {
       if (side.gender !== null && side.copyId === undefined) return []; // bred clean
@@ -209,11 +258,12 @@ function validatePlan(
         const c = copies.get(side.species)?.find((x) => x.id === side.copyId);
         if (!c) return err(`step ${i + 1}: carrier copy ${side.copyId} unknown`);
         if (excluded(side.species, c)) return err(`step ${i + 1}: avoided copy used`);
-        if (!isSource(c)) return err(`step ${i + 1}: carrier copy has no desired passive`);
+        if (!isSource(c)) return err(`step ${i + 1}: carrier copy carries nothing desired`);
         if (c.gender !== side.gender)
           return err(`step ${i + 1}: carrier parent mismatches copy ${side.copyId}`);
-        if (bitOf(c.passives!) !== side.traitBits)
-          return err(`step ${i + 1}: carrier bits ${side.traitBits}, copy has ${bitOf(c.passives!)}`);
+        const wantBits = (c.passives ? bitOf(c.passives) : 0) | ivBitsOf(c);
+        if (wantBits !== side.traitBits)
+          return err(`step ${i + 1}: carrier bits ${side.traitBits}, copy has ${wantBits}`);
         if ((side.traitBits | st.childTraitBits) !== st.childTraitBits)
           return err(`step ${i + 1}: carrier traits outside the child's set`);
       } else if (side.kind === "bred") {
@@ -262,9 +312,12 @@ function validatePlan(
     }
     if (!childrenOf(st.a.species, st.b.species).some((r) => r.child === st.child))
       return err(`step ${i + 1}: pairing cannot produce ${PALS[st.child].name}`);
-    if (st.childTraitBits !== (st.a.traitBits | st.b.traitBits))
+    // child bits cover the parents' union; extras are IV floors only (a
+    // lucky reroll can land a floor neither parent carries, never a passive)
+    const union = st.a.traitBits | st.b.traitBits;
+    if ((st.childTraitBits & union) !== union || (st.childTraitBits & ~union & PASSIVE_MASK) !== 0)
       return err(
-        `step ${i + 1}: trait bits ${st.childTraitBits} != ${st.a.traitBits} | ${st.b.traitBits}`
+        `step ${i + 1}: trait bits ${st.childTraitBits} vs parents ${st.a.traitBits} | ${st.b.traitBits}`
       );
     if (st.childTraits !== popcount(st.childTraitBits))
       return err(`step ${i + 1}: trait count ${st.childTraits} != bits ${st.childTraitBits}`);
@@ -278,18 +331,27 @@ function validatePlan(
       }
     J += names.size;
     if (st.junk !== J) return err(`step ${i + 1}: junk ${st.junk}, expected ${J}`);
-    const wantPlain = st.final ? pFinal(st.childTraits, J) : pExact(st.childTraits, J);
-    const wantSpecial = st.final
-      ? pFinalSpecial(st.childTraits, J)
-      : pExactSpecial(st.childTraits, J);
-    // wait-optimal cake: special only when it more than doubles the plain odds
+    // passive part: Dp = 0 needs a clean pool for a clean keeper (and is
+    // free on finals); with no desired passives anywhere the part is 1
+    const Dp = popcount(st.childTraitBits & PASSIVE_MASK);
+    const passivePart = (sp: boolean): number => {
+      if (T === 0) return 1;
+      if (Dp === 0) return st.final ? 1 : J === 0 ? 0.4 : 0;
+      if (st.final) return sp ? pFinalSpecial(Dp, J) : pFinal(Dp, J);
+      return sp ? pExactSpecial(Dp, J) : pExact(Dp, J);
+    };
+    const f = ivFactor(st.childTraitBits, st.a.traitBits, st.b.traitBits);
+    const wantPlain = passivePart(false);
+    const wantSpecial = passivePart(true);
+    // wait-optimal cake: special only when it more than doubles the plain
+    // odds (the iv factor multiplies both cakes alike)
     const chooseSpecial = (avoid?.specialCake ?? false) && wantSpecial > 2 * wantPlain + 1e-12;
-    const want = chooseSpecial ? wantSpecial : wantPlain;
+    const want = (chooseSpecial ? wantSpecial : wantPlain) * f;
     if (Math.abs(st.pKeep - want) > 1e-9)
-      return err(`step ${i + 1}: pKeep ${st.pKeep}, expected ${want} (D=${st.childTraits} J=${J})`);
+      return err(`step ${i + 1}: pKeep ${st.pKeep}, expected ${want} (Dp=${Dp} J=${J})`);
     const wantCake = chooseSpecial ? "special" : avoid?.specialCake ? "vegetable" : "plain";
     if (st.cake !== wantCake)
-      return err(`step ${i + 1}: cake ${st.cake}, expected ${wantCake} (D=${st.childTraits} J=${J})`);
+      return err(`step ${i + 1}: cake ${st.cake}, expected ${wantCake} (Dp=${Dp} J=${J})`);
     if (!(st.pKeep > 0 && st.pKeep <= 1)) return err(`step ${i + 1}: pKeep ${st.pKeep}`);
     if (!(st.eggs >= 1 && Number.isFinite(st.eggs))) return err(`step ${i + 1}: eggs ${st.eggs}`);
     if (st.final !== (i === result.steps.length - 1)) return err(`step ${i + 1}: final flag`);
@@ -298,9 +360,15 @@ function validatePlan(
   const last = result.steps[result.steps.length - 1];
   if (!last) return err("no steps");
   if (last.child !== target) return err(`ends at ${PALS[last.child].name}, not the target`);
-  if (last.childTraits !== T) return err(`target carries ${last.childTraits}/${T} traits`);
+  if (last.childTraitBits !== FULLBITS)
+    return err(`target carries bits ${last.childTraitBits}, want ${FULLBITS}`);
   if (result.traitKeys.length !== T || result.traitKeys.some((k, i) => k !== traitKeys[i]))
     return err(`traitKeys [${result.traitKeys}] != [${traitKeys}]`);
+  if (
+    result.ivKeys.length !== ivKeys.length ||
+    result.ivKeys.some((g, i) => g.stat !== ivKeys[i].stat || g.min !== ivKeys[i].min)
+  )
+    return err(`ivKeys ${JSON.stringify(result.ivKeys)} != ${JSON.stringify(ivKeys)}`);
   if (!(Number.isFinite(result.totalEggs) && result.totalEggs >= result.steps.length))
     return err(`totalEggs ${result.totalEggs} < ${result.steps.length} steps`);
   console.log(
@@ -549,6 +617,87 @@ const teaChild = childOf(lamball, "MALE", chikipi, "FEMALE")!;
 }
 
 {
+  // IVs break ties between equally junky copies (1.9): same junk load, the
+  // higher-IV copy is the one the plan names; junk still trumps IVs outright
+  const copies: Copies = new Map([
+    [lamball, [copy("a", "MALE", ["#1"])]],
+    [
+      chikipi,
+      [
+        copy("low", "FEMALE", ["Brave"], { h: 10, a: 10, d: 10 }),
+        copy("high", "FEMALE", ["Coward"], { h: 90, a: 80 }),
+        copy("noiv", "FEMALE", ["Slacker"]),
+      ],
+    ],
+  ]);
+  const r = planTraits(["#1"], teaChild, copies);
+  if (validatePlan("iv tiebreak", r, ["#1"], teaChild, copies) && r.kind === "plan") {
+    const st = r.steps[r.steps.length - 1];
+    const partner = st.a.kind === "partner" ? st.a : st.b;
+    check("equal junk: highest IV total wins", partner.copyId === "high", `used ${partner.copyId}`);
+  }
+
+  // a cleaner copy without IVs still beats a junkier copy with perfect IVs
+  const withClean = new Map(copies);
+  withClean.set(chikipi, [
+    copy("junky", "FEMALE", ["Coward", "Clumsy"], { h: 100, a: 100, d: 100 }),
+    copy("clean", "FEMALE", []),
+  ]);
+  const r2 = planTraits(["#1"], teaChild, withClean);
+  if (validatePlan("junk trumps ivs", r2, ["#1"], teaChild, withClean) && r2.kind === "plan") {
+    const st = r2.steps[r2.steps.length - 1];
+    const partner = st.a.kind === "partner" ? st.a : st.b;
+    check("fewer junk beats better IVs", partner.copyId === "clean", `used ${partner.copyId}`);
+  }
+}
+
+{
+  // IV-aware search (1.9 full routing): a floor multiplies pairing odds by
+  // the real inheritance roll; luck is a fresh reroll clearing the floor.
+  const luck = (4 / 9) * ((101 - 90) / 101);
+  const ivGoal: Avoid = { ivGoals: { a: 90 } };
+  const lastKeep = (r: TraitPlan) => (r.kind === "plan" ? r.steps[r.steps.length - 1].pKeep : NaN);
+
+  // one parent meets the floor: 5/18 + luck on the (clean, covering) final
+  const one: Copies = new Map([
+    [lamball, [copy("a", "MALE", ["#1"], { a: 95 })]],
+    [chikipi, [copy("b", "FEMALE", [])]],
+  ]);
+  const r1 = planTraits(["#1"], teaChild, one, ivGoal);
+  if (validatePlan("iv floor, one carrier", r1, ["#1"], teaChild, one, ivGoal))
+    check("one-carrier floor odds", Math.abs(lastKeep(r1) - (5 / 18 + luck)) < 1e-9, `pKeep=${lastKeep(r1)}`);
+
+  // both parents meet it: 5/9 + luck
+  const both = new Map(one);
+  both.set(chikipi, [copy("b", "FEMALE", [], { a: 92 })]);
+  const r2 = planTraits(["#1"], teaChild, both, ivGoal);
+  if (validatePlan("iv floor, both carriers", r2, ["#1"], teaChild, both, ivGoal))
+    check("both-carrier floor odds", Math.abs(lastKeep(r2) - (5 / 9 + luck)) < 1e-9, `pKeep=${lastKeep(r2)}`);
+
+  // nobody meets it: the bootstrap reroll (luck alone) still reaches the goal
+  const none: Copies = new Map([
+    [lamball, [copy("a", "MALE", ["#1"])]],
+    [chikipi, [copy("b", "FEMALE", [])]],
+  ]);
+  const r3 = planTraits(["#1"], teaChild, none, ivGoal);
+  if (validatePlan("iv floor, no carrier", r3, ["#1"], teaChild, none, ivGoal))
+    check("bootstrap floor odds", Math.abs(lastKeep(r3) - luck) < 1e-9, `pKeep=${lastKeep(r3)}`);
+
+  // IV-only goal (no desired passives): passives are irrelevant, so even an
+  // uncataloged (assumed-junk) source prices only the floor roll
+  const ivOnly: Copies = new Map([
+    [lamball, [copy("a", "MALE", null, { a: 95 })]],
+    [chikipi, [copy("b", "FEMALE", [])]],
+  ]);
+  const r4 = planTraits([], teaChild, ivOnly, ivGoal);
+  if (validatePlan("iv-only goal", r4, [], teaChild, ivOnly, ivGoal))
+    check("iv-only odds ignore junk", Math.abs(lastKeep(r4) - (5 / 18 + luck)) < 1e-9, `pKeep=${lastKeep(r4)}`);
+
+  // nothing desired at all -> unreachable, not a crash
+  check("no desired anything -> unreachable", planTraits([], teaChild, ivOnly, {}).kind === "unreachable");
+}
+
+{
   // same-gender carriers, empty box: no female anywhere, nothing can breed
   const copies: Copies = new Map([
     [lamball, [copy("a", "MALE", ["#1"])]],
@@ -726,8 +875,10 @@ for (let round = 0; round < ROUNDS; round++) {
     const nCopies = 1 + Math.floor(rnd() * 3);
     for (let c = 0; c < nCopies; c++) {
       const gender: Gender = rnd() < 0.5 ? "MALE" : "FEMALE";
+      // measured IVs on some copies, so the tiebreak runs under fuzz too
+      const iv = rnd() < 0.3 ? { h: Math.floor(rnd() * 101), a: Math.floor(rnd() * 101) } : undefined;
       if (rnd() < 0.25) {
-        list.push(copy(`u${copySeq++}`, gender, null));
+        list.push(copy(`u${copySeq++}`, gender, null, iv));
         continue;
       }
       const passives: string[] = [];
@@ -737,13 +888,19 @@ for (let round = 0; round < ROUNDS; round++) {
         const p = pool[Math.floor(rnd() * pool.length)];
         if (!passives.includes(p)) passives.push(p);
       }
-      list.push(copy(`k${copySeq++}`, gender, passives));
+      list.push(copy(`k${copySeq++}`, gender, passives, iv));
     }
     copies.set(s, list);
   }
   const target = Math.floor(rnd() * N);
   const specialCake = rnd() < 0.5;
-  const opts: Avoid = { specialCake };
+  // IV floors on some rounds, matching the stats the copies above measure
+  let ivGoals: Avoid["ivGoals"];
+  if (rnd() < 0.4) {
+    ivGoals = { a: 50 + Math.floor(rnd() * 51) };
+    if (rnd() < 0.4) ivGoals.h = 50 + Math.floor(rnd() * 51);
+  }
+  const opts: Avoid = { specialCake, ...(ivGoals ? { ivGoals } : {}) };
   const r = planTraits(desired, target, copies, opts);
   const r2 = planTraits(desired, target, copies, opts);
   if (JSON.stringify(r) !== JSON.stringify(r2)) {
@@ -761,7 +918,11 @@ for (let round = 0; round < ROUNDS; round++) {
         if (side.copyId !== undefined) used.push(`${side.species}:${side.copyId}`);
     if (used.length > 0) {
       const banned = used[Math.floor(rnd() * used.length)];
-      const avoid: Avoid = { avoidCopies: new Set([banned]), specialCake };
+      const avoid: Avoid = {
+        avoidCopies: new Set([banned]),
+        specialCake,
+        ...(ivGoals ? { ivGoals } : {}),
+      };
       const ra = planTraits(desired, target, copies, avoid);
       if (ra.kind === "plan") {
         const reused = ra.steps.some((st) =>

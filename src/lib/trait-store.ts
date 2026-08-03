@@ -25,6 +25,8 @@ export interface TraitState {
   target: Pal | null;
   /** the desired trait keys: passive names, or "#n" for unnamed traits */
   desired: string[];
+  /** per-stat IV floors on the goal (1-100); absent = any */
+  ivGoals: { h?: number; a?: number; d?: number };
   /** box copies logged from hatch checkpoints, in hatch order */
   hatched: HatchedRef[];
   /** species (internal names) excluded when the user picked another route */
@@ -42,6 +44,7 @@ const V1_KEY = "hatchery.traits.v1";
 const DEFAULT: TraitState = {
   target: null,
   desired: [],
+  ivGoals: {},
   hatched: [],
   avoidSpecies: [],
   avoidCopies: [],
@@ -55,11 +58,23 @@ const listeners = new Set<() => void>();
 interface Stored {
   target: string | null;
   desired: string[];
+  ivGoals?: { h?: number; a?: number; d?: number };
   hatched: { pal: string; copyId: string }[];
   avoidSpecies: string[];
   avoidCopies: string[];
   specialCake?: boolean;
   seq: number;
+}
+
+function sanitizeIvGoals(raw: unknown): TraitState["ivGoals"] {
+  const goals: TraitState["ivGoals"] = {};
+  if (typeof raw !== "object" || raw === null) return goals;
+  for (const k of ["h", "a", "d"] as const) {
+    const v = (raw as Record<string, unknown>)[k];
+    if (typeof v === "number" && Number.isFinite(v) && v >= 1)
+      goals[k] = Math.min(100, Math.round(v));
+  }
+  return goals;
 }
 
 function sanitize(raw: string | null): TraitState {
@@ -82,6 +97,7 @@ function sanitize(raw: string | null): TraitState {
     return {
       target,
       desired,
+      ivGoals: sanitizeIvGoals(s.ivGoals),
       hatched,
       avoidSpecies: strings(s.avoidSpecies),
       avoidCopies: strings(s.avoidCopies),
@@ -139,6 +155,7 @@ function persist(next: TraitState) {
     const stored: Stored = {
       target: next.target?.internal ?? null,
       desired: next.desired,
+      ivGoals: next.ivGoals,
       hatched: next.hatched.map((h) => ({ pal: h.pal.internal, copyId: h.copyId })),
       avoidSpecies: next.avoidSpecies,
       avoidCopies: next.avoidCopies,

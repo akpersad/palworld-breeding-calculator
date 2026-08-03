@@ -17,8 +17,9 @@ import { M, F, makePlanner, type GenderMask, type PlanStep } from "./planner";
  *   (passives null) is assumed to carry ASSUMED_PASSIVES ride-alongs, so an
  *   unentered pal never looks artificially cheaper than a cataloged one.
  * - per species and gender, the cheapest copy (fewest junk passives, known
- *   beating assumed on ties) is the one a pairing uses, and the plan reports
- *   which copy that is (TraitParent.copyId).
+ *   beating assumed on ties, then the higher measured IV total — equal cost,
+ *   better stats) is the one a pairing uses, and the plan reports which copy
+ *   that is (TraitParent.copyId).
  * Freshly bred partners and intermediate keepers stay modeled as clean: a
  * keeper is hatched until it carries exactly the desired set and nothing
  * else. `avoid` removes specific species or copies from the user's side of
@@ -86,6 +87,25 @@ import { M, F, makePlanner, type GenderMask, type PlanStep } from "./planner";
  * enabled each pairing prices and labels itself by that rule
  * (TraitStep.cake: "special" or "vegetable"; "plain" when the toggle is
  * off), and costs stay in expected eggs of the chosen cake.
+ *
+ * IV-aware search (1.9 full routing): `ivGoals` declares per-stat floors on
+ * the goal (e.g. ATK >= 90). Each floor is one extra mask bit AFTER the
+ * passive bits: a measured copy at or above the floor carries it, a kept
+ * child holds it by selection ("keep hatching until the stat lands"). Per
+ * pairing each floor multiplies pKeep by the real inheritance odds: a stat
+ * slot inherits from the parents with probability IV_STAT_INHERIT (5/9),
+ * evenly split between them, and a slot that rerolls still clears the floor
+ * with (101-min)/101. So a floor carried by both parents costs 5/9 + luck,
+ * by one parent 5/18 + luck, by neither just the luck term — which is why,
+ * unlike passives, IV bits can appear on a child NEITHER parent has: every
+ * pairing also relaxes into the iv-superset layers at those long odds
+ * (that's the "hatch and hope" bootstrap when nothing measured reaches a
+ * floor). Passive-pool math is untouched: junk and cleanliness price
+ * exactly as before on the passive part, and a pairing whose mask has no
+ * passive bits needs a junk-free pool to hatch a clean keeper (with no
+ * desired passives anywhere, passives are irrelevant and that part is 1).
+ * The cake choice compares passive parts only; the iv factor is common to
+ * both cakes.
  */
 
 /** Ride-along passives assumed on a copy whose passives aren't entered yet. */
@@ -138,6 +158,17 @@ function pKeepFinalSpecial(D: number, J: number): number {
   return CHOOSE[P - D][4 - D] / CHOOSE[P][4];
 }
 
+/**
+ * IV inheritance (1.9): the game rolls how many of the 3 IV stats (HP/ATK/DEF)
+ * the child inherits from its parents with weights 3/2/1 for 1..3 — scraped
+ * from the game files (db v27 `BreedingMechanics.IVInheritanceWeights`, which
+ * corrected PalCalc's older hand-measured 50/25/25). An inherited stat comes
+ * from either parent evenly; a stat that isn't inherited rerolls fresh.
+ */
+export const IV_ROLL = [0, 3 / 6, 2 / 6, 1 / 6];
+/** P(a specific stat is inherited from a parent rather than rerolled): E[stats]/3. */
+export const IV_STAT_INHERIT = (IV_ROLL[1] + 2 * IV_ROLL[2] + 3 * IV_ROLL[3]) / 3;
+
 /** One copy from the user's box, as the planner sees it. */
 export interface OwnedCopy {
   /** stable id, unique within its species */
@@ -145,6 +176,16 @@ export interface OwnedCopy {
   gender: Gender;
   /** full passive list when entered; null = not cataloged yet */
   passives: readonly string[] | null;
+  /** measured IVs (0-100 per stat), when known; only ever a tiebreaker */
+  iv?: { h?: number; a?: number; d?: number };
+}
+
+export const IV_STATS = ["h", "a", "d"] as const;
+export type IvStat = (typeof IV_STATS)[number];
+/** One desired IV floor on the goal, as the plan reports it (bit = traitKeys.length + its index). */
+export interface IvGoal {
+  stat: IvStat;
+  min: number;
 }
 
 export interface PlanOptions {
@@ -154,6 +195,8 @@ export interface PlanOptions {
   avoidCopies?: ReadonlySet<string>;
   /** Special Cakes on hand: each pairing prices at whichever cake is cheaper */
   specialCake?: boolean;
+  /** per-stat IV floors the goal (and every keeper) must reach; 0/absent = any */
+  ivGoals?: Partial<Record<IvStat, number>>;
 }
 
 export interface TraitParent {
@@ -203,6 +246,8 @@ export type TraitPlan =
       kind: "plan";
       /** the distinct desired traits, index-aligned with the traitBits fields */
       traitKeys: string[];
+      /** the desired IV floors; goal i owns bit traitKeys.length + i */
+      ivKeys: IvGoal[];
       /** plain breeding steps that produce partners the box lacks */
       prep: PlanStep[];
       steps: TraitStep[];
@@ -310,6 +355,8 @@ function makeLayer(): Layer {
 /** One side of a pairing: a layer node, a source, or a priced plain partner. */
 interface Side {
   species: number;
+  /** desired bits this side carries into the pairing (traits + IV floors) */
+  bits: number;
   atM: number;
   atF: number;
   free: number;
@@ -360,31 +407,78 @@ export function planTraits(
   // names here: distinct strings are distinct traits.
   const traitKeys: string[] = [];
   for (const k of desired) if (k && !traitKeys.includes(k)) traitKeys.push(k);
-  const T = traitKeys.length;
-  if (T > 4) return { kind: "too-many-traits", total: T };
-  if (T === 0) return { kind: "unreachable", selfOnly: false };
+  const Tp = traitKeys.length;
+  if (Tp > 4) return { kind: "too-many-traits", total: Tp };
+  const ivKeys: IvGoal[] = [];
+  for (const stat of IV_STATS) {
+    const min = opts?.ivGoals?.[stat];
+    if (typeof min === "number" && Number.isFinite(min) && min > 0)
+      ivKeys.push({ stat, min: Math.min(100, Math.max(1, Math.round(min))) });
+  }
+  const Ti = ivKeys.length;
+  if (Tp + Ti === 0) return { kind: "unreachable", selfOnly: false };
   const namedIndex = new Map<string, number>();
   traitKeys.forEach((k, i) => namedIndex.set(k, i));
   const CHILD = getChildTable();
-  const FULL = (1 << T) - 1;
+  const FULL = (1 << (Tp + Ti)) - 1;
+  const PASSIVE_MASK = (1 << Tp) - 1;
+  const IV_MASK = FULL & ~PASSIVE_MASK;
+
+  // Per floor: pKeep multiplier by how many parents carry it (0/1/2). The
+  // luck term is a reroll clearing the floor: (1 - 5/9) * (101-min)/101.
+  const ivMult: number[][] = ivKeys.map(({ min }) => {
+    const luck = (1 - IV_STAT_INHERIT) * ((101 - min) / 101);
+    return [luck, IV_STAT_INHERIT / 2 + luck, IV_STAT_INHERIT + luck];
+  });
+  /** product of the mask's floor multipliers given each parent's carried bits */
+  const ivFactor = (mask: number, aBits: number, bBits: number): number => {
+    let f = 1;
+    for (let i = 0; i < Ti; i++) {
+      const bit = 1 << (Tp + i);
+      if (!(mask & bit)) continue;
+      f *= ivMult[i][(aBits & bit ? 1 : 0) + (bBits & bit ? 1 : 0)];
+    }
+    return f;
+  };
+  /** bits of a copy's measured floors */
+  const ivBitsOf = (iv: OwnedCopy["iv"]): number => {
+    if (!iv) return 0;
+    let bits = 0;
+    for (let i = 0; i < Ti; i++) {
+      const v = iv[ivKeys[i].stat];
+      if (typeof v === "number" && v >= ivKeys[i].min) bits |= 1 << (Tp + i);
+    }
+    return bits;
+  };
 
   // With Special Cakes on hand, every pairing bakes the wait-optimal cake:
   // Special only when its odds more than double the plain odds (Vegetable's
   // 2 eggs per bake cover anything short of that), so costs are expected
   // eggs of the cake the step actually recommends. The epsilon absorbs
-  // float noise like the 0.4+0.3+0.2+0.1 sum.
+  // float noise like the 0.4+0.3+0.2+0.1 sum. These are the PASSIVE parts
+  // of pKeep (Dp = desired passives in the mask): with no desired passives
+  // anywhere the part is 1; a pure-IV mask inside a passive-chasing plan
+  // needs a clean keeper, which only a junk-free pool can hatch (the
+  // inherit roll always takes at least one passive from a non-empty pool).
   const special = opts?.specialCake === true;
   const specialWins = (plain: number, sp: number): boolean => sp > 2 * plain + 1e-12;
-  const pkExact = (D: number, J: number): number => {
-    const p = pKeepExact(D, J);
+  const plainExactP = (Dp: number, J: number): number =>
+    Tp === 0 ? 1 : Dp === 0 ? (J === 0 ? NO_RANDOM_EXTRA : 0) : pKeepExact(Dp, J);
+  const specialExactP = (Dp: number, J: number): number =>
+    Tp === 0 ? 1 : Dp === 0 ? (J === 0 ? NO_RANDOM_EXTRA : 0) : pKeepExactSpecial(Dp, J);
+  const plainFinalP = (Dp: number, J: number): number => (Dp === 0 ? 1 : pKeepFinal(Dp, J));
+  const specialFinalP = (Dp: number, J: number): number =>
+    Dp === 0 ? 1 : pKeepFinalSpecial(Dp, J);
+  const exactP = (Dp: number, J: number): number => {
+    const p = plainExactP(Dp, J);
     if (!special) return p;
-    const s = pKeepExactSpecial(D, J);
+    const s = specialExactP(Dp, J);
     return specialWins(p, s) ? s : p;
   };
-  const pkFinal = (D: number, J: number): number => {
-    const p = pKeepFinal(D, J);
+  const finalP = (Dp: number, J: number): number => {
+    const p = plainFinalP(Dp, J);
     if (!special) return p;
-    const s = pKeepFinalSpecial(D, J);
+    const s = specialFinalP(Dp, J);
     return specialWins(p, s) ? s : p;
   };
 
@@ -397,8 +491,9 @@ export function planTraits(
   // ---------------------------------------------------------------------
   // Split the box into sources (carriers) and plain-partner candidates, and
   // pick the cheapest partner copy per species and gender. Ties prefer a
-  // cataloged copy over an assumed one, then the earlier copy, so the choice
-  // is stable.
+  // cataloged copy over an assumed one, then higher measured IVs (equal cost
+  // either way, so the child can inherit better stats), then the earlier
+  // copy, so the choice is stable.
   const sources: Source[] = [];
   const boxMask = new Uint8Array(N);
   const chainMask = new Uint8Array(N);
@@ -412,6 +507,7 @@ export function planTraits(
     interface BestPick {
       eff: number;
       cat: boolean;
+      ivSum: number;
       load: JunkLoad | null;
       id: string;
     }
@@ -421,24 +517,37 @@ export function planTraits(
       if (opts?.avoidCopies?.has(`${s}:${c.id}`)) continue;
       const gbit = c.gender === "MALE" ? M : F;
       chainMask[s] |= gbit;
+      // a copy carrying a desired passive OR meeting an IV floor is a source
+      let bits = ivBitsOf(c.iv);
       if (c.passives) {
-        let bits = 0;
         for (const p of c.passives) {
           const i = namedIndex.get(p);
           if (i !== undefined) bits |= 1 << i;
         }
-        if (bits) {
-          sources.push({ copyId: c.id, species: s, bits, gender: c.gender, junk: junkOf(c.passives) });
-          continue;
-        }
+      }
+      if (bits) {
+        sources.push({
+          copyId: c.id,
+          species: s,
+          bits,
+          gender: c.gender,
+          junk: c.passives ? junkOf(c.passives) : ASSUMED_LOAD,
+        });
+        continue;
       }
       boxMask[s] |= gbit;
       const cat = c.passives !== null;
       const load = cat ? junkOf(c.passives as readonly string[]) : ASSUMED_LOAD;
       const eff = loadSize(load);
+      const ivSum = (c.iv?.h ?? 0) + (c.iv?.a ?? 0) + (c.iv?.d ?? 0);
       const best: BestPick | null = c.gender === "MALE" ? bestM : bestF;
-      if (!best || eff < best.eff || (eff === best.eff && cat && !best.cat)) {
-        const pick: BestPick = { eff, cat, load, id: c.id };
+      if (
+        !best ||
+        eff < best.eff ||
+        (eff === best.eff &&
+          (cat !== best.cat ? cat : ivSum > best.ivSum))
+      ) {
+        const pick: BestPick = { eff, cat, ivSum, load, id: c.id };
         if (c.gender === "MALE") bestM = pick;
         else bestF = pick;
       }
@@ -578,6 +687,7 @@ export function planTraits(
     const L = layers[mask];
     return {
       species: s,
+      bits: mask,
       atM: L.atM[s],
       atF: L.atF[s],
       free: L.free[s],
@@ -591,6 +701,7 @@ export function planTraits(
   };
   const sourceSides: Side[] = sources.map((src, i) => ({
     species: src.species,
+    bits: src.bits,
     atM: src.gender === "MALE" ? 0 : Infinity,
     atF: src.gender === "FEMALE" ? 0 : Infinity,
     free: Infinity,
@@ -606,8 +717,7 @@ export function planTraits(
   // final-child odds. Tracked apart from the strict node because the strict
   // and lenient orderings diverge as soon as pools differ in junk.
   const goal = { cost: Infinity, pre: Infinity, p: 0, steps: 0, fromA: -1, fromB: -1 };
-  const tryGoal = (pre: number, J: number, steps: number, fromA: number, fromB: number) => {
-    const p = pkFinal(T, J);
+  const tryGoal = (pre: number, p: number, steps: number, fromA: number, fromB: number) => {
     if (p <= 0) return;
     const cost = pre + 1 / p;
     if (cost > goal.cost || (cost === goal.cost && steps >= goal.steps)) return;
@@ -645,23 +755,73 @@ export function planTraits(
     L.fill[child] = fill;
   };
 
+  // One physical pairing relaxed into its union layer and, through lucky IV
+  // rerolls, into every iv-superset layer: a kept child can be held to
+  // floors NEITHER parent meets, each missing stat multiplying in its
+  // carry-0 odds. Also the single place goal candidates are tried (any
+  // relaxation landing on (FULL, target) gets the lenient final odds).
+  const relaxAll = (
+    base: number,
+    child: number,
+    aBits: number,
+    bBits: number,
+    J: number,
+    pre: number,
+    steps: number,
+    refA: number,
+    refB: number,
+    fill: Uint32Array | null,
+    settledBase: Uint8Array | null
+  ): void => {
+    const missing = IV_MASK & ~base;
+    for (let s = missing; ; s = (s - 1) & missing) {
+      const mask = base | s;
+      const Dp = traitCount(mask & PASSIVE_MASK);
+      const f = ivFactor(mask, aBits, bBits);
+      if (mask === FULL && child === target) tryGoal(pre, finalP(Dp, J) * f, steps, refA, refB);
+      const pk = exactP(Dp, J) * f;
+      // settled only guards the base layer (the mask whose Dijkstra runs)
+      if (pk > 0 && !(s === 0 && settledBase !== null && settledBase[child] !== 0))
+        relax(layers[mask], pk, child, pre, steps, refA, refB, fill);
+      if (s === 0) break;
+    }
+  };
+
+  // Ceiling of any[c] across the base layer and its iv-supersets, for cheap
+  // rejects: superset relaxations only cost more than the base one, so a
+  // pairing that cannot beat the ceiling improves none of its targets.
+  const anyCeil = (base: number, c: number): number => {
+    const missing = IV_MASK & ~base;
+    let m = layers[base].any[c];
+    for (let s = missing; s; s = (s - 1) & missing) {
+      const v = layers[base | s].any[c];
+      if (v > m) m = v;
+    }
+    return m;
+  };
+
+  /** the pairing could land on the goal via some (possibly superset) mask */
+  const couldReachGoal = (base: number, c: number): boolean =>
+    c === target && (base & PASSIVE_MASK) === PASSIVE_MASK;
+
   // Pair two carrier sides into `mask`, resolving the gendered-exception
   // combos (which force specific parent genders) through childrenOf.
   const mergeSides = (a: Side, b: Side, mask: number) => {
-    const L = layers[mask];
-    const D = traitCount(mask);
+    const Dp = traitCount(mask & PASSIVE_MASK);
     const J = junkCount(a.junk, b.junk);
-    const pKeep = pkExact(D, J);
+    // upper bound on pk over every target layer: the base mask's own product
+    const pkBase = exactP(Dp, J) * ivFactor(mask, a.bits, b.bits);
     const steps = a.steps + b.steps + 1;
     const c = CHILD[a.species * N + b.species];
     if (c !== NONE) {
-      const isGoal = mask === FULL && c === target;
       // cheap reject before the pairUp arithmetic
-      if (!isGoal && a.bound + b.bound + 1 / pKeep > L.any[c]) return;
+      if (!couldReachGoal(mask, c)) {
+        if (pkBase <= 0) return;
+        if (a.bound + b.bound + 1 / pkBase > anyCeil(mask, c)) return;
+      }
       const pre = pairUp(a.atM, a.atF, a.free, a.pm, b.atM, b.atF, b.free, b.pm);
       if (pre === Infinity) return;
-      if (isGoal) tryGoal(pre, J, steps, a.ref, b.ref);
-      relax(L, pKeep, c, pre, steps, a.ref, b.ref, unionFill(a.fill, b.fill));
+      relaxAll(mask, c, a.bits, b.bits, J, pre, steps, a.ref, b.ref, unionFill(a.fill, b.fill), null);
       return;
     }
     for (const r of childrenOf(a.species, b.species)) {
@@ -669,8 +829,7 @@ export function planTraits(
       const aG = r.requires.a === a.species ? r.requires.aGender : r.requires.bGender;
       const pre = (aG === "MALE" ? a.atM : a.atF) + (aG === "MALE" ? b.atF : b.atM);
       if (pre === Infinity) continue;
-      if (mask === FULL && r.child === target) tryGoal(pre, J, steps, a.ref, b.ref);
-      relax(L, pKeep, r.child, pre, steps, a.ref, b.ref, unionFill(a.fill, b.fill));
+      relaxAll(mask, r.child, a.bits, b.bits, J, pre, steps, a.ref, b.ref, unionFill(a.fill, b.fill), null);
     }
   };
 
@@ -683,14 +842,14 @@ export function planTraits(
     settled: Uint8Array | null,
     withSourcePartners: boolean
   ) => {
-    const L = layers[mask];
-    const D = traitCount(mask);
+    const Dp = traitCount(mask & PASSIVE_MASK);
+    const noMissing = (IV_MASK & ~mask) === 0;
     const stepsA = car.steps + 1;
     const base = car.species * N;
 
     // One priced pairing attempt of `car` x species `f`, with the partner
-    // side's costs, junk load, and back-ref supplied by the caller (per
-    // gender when the species' loads differ).
+    // side's costs, junk load, carried bits, and back-ref supplied by the
+    // caller (per gender when the species' loads differ).
     const attempt = (
       f: number,
       bAtM: number,
@@ -698,35 +857,34 @@ export function planTraits(
       bFree: number,
       load: JunkLoad | null,
       fillB: Uint32Array | null,
-      refB: number
+      refB: number,
+      bBits: number
     ) => {
       const pm = pMale(f);
       const J = junkCount(car.junk, load);
-      const pKeep = pkExact(D, J);
+      const pkBase = exactP(Dp, J) * ivFactor(mask, car.bits, bBits);
       const c = CHILD[base + f];
       if (c !== NONE) {
-        const isGoal = mask === FULL && c === target;
-        if (!isGoal) {
-          if (settled && settled[c]) return;
-          if (car.bound + 1 / pKeep > L.any[c]) return; // lower bound on any pairing
+        if (!couldReachGoal(mask, c)) {
+          if (pkBase <= 0) return;
+          if (noMissing && settled && settled[c]) return;
+          if (car.bound + 1 / pkBase > anyCeil(mask, c)) return; // lower bound on any pairing
         }
         const pre = pairUp(car.atM, car.atF, car.free, car.pm, bAtM, bAtF, bFree, pm);
         if (pre === Infinity) return;
-        if (isGoal) tryGoal(pre, J, stepsA, car.ref, refB);
-        if (!settled || !settled[c])
-          relax(L, pKeep, c, pre, stepsA, car.ref, refB, unionFill(car.fill, fillB));
+        relaxAll(mask, c, car.bits, bBits, J, pre, stepsA, car.ref, refB, unionFill(car.fill, fillB), settled);
         return;
       }
       for (const r of childrenOf(car.species, f)) {
         if (!r.requires) continue;
-        const isGoal = mask === FULL && r.child === target;
-        if (!isGoal && settled && settled[r.child]) continue;
+        if (!couldReachGoal(mask, r.child)) {
+          if (pkBase <= 0) continue;
+          if (noMissing && settled && settled[r.child]) continue;
+        }
         const aG = r.requires.a === car.species ? r.requires.aGender : r.requires.bGender;
         const pre = (aG === "MALE" ? car.atM : car.atF) + (aG === "MALE" ? bAtF : bAtM);
         if (pre === Infinity) continue;
-        if (isGoal) tryGoal(pre, J, stepsA, car.ref, refB);
-        if (!settled || !settled[r.child])
-          relax(L, pKeep, r.child, pre, stepsA, car.ref, refB, unionFill(car.fill, fillB));
+        relaxAll(mask, r.child, car.bits, bBits, J, pre, stepsA, car.ref, refB, unionFill(car.fill, fillB), settled);
       }
     };
 
@@ -753,17 +911,17 @@ export function planTraits(
       const lm = bm & M ? loadM[f] : null;
       const lf = bm & F ? loadF[f] : null;
       if (sameLoad(lm, lf)) {
-        attempt(f, pAtM, pAtF, pFree, lm, pFill, -1 - f * 3);
+        attempt(f, pAtM, pAtF, pFree, lm, pFill, -1 - f * 3, 0);
       } else {
-        if (pAtM < Infinity) attempt(f, pAtM, Infinity, Infinity, lm, pFill, -1 - (f * 3 + 1));
-        if (pAtF < Infinity) attempt(f, Infinity, pAtF, Infinity, lf, pFill, -1 - (f * 3 + 2));
+        if (pAtM < Infinity) attempt(f, pAtM, Infinity, Infinity, lm, pFill, -1 - (f * 3 + 1), 0);
+        if (pAtF < Infinity) attempt(f, Infinity, pAtF, Infinity, lf, pFill, -1 - (f * 3 + 2), 0);
       }
     }
     if (!withSourcePartners) return;
     for (let i = 0; i < sourceSides.length; i++) {
       const sp = sourceSides[i];
       if ((sources[i].bits | mask) !== mask) continue; // off-mask desired traits would pollute
-      attempt(sp.species, sp.atM, sp.atF, Infinity, sp.junk, null, sp.ref);
+      attempt(sp.species, sp.atM, sp.atF, Infinity, sp.junk, null, sp.ref, sources[i].bits);
     }
   };
 
@@ -773,8 +931,9 @@ export function planTraits(
 
   for (const mask of masksByPop) {
     const L = layers[mask];
-    const D = traitCount(mask);
-    const pKeepClean = pkExact(D, 0);
+    // upper bound on any pk this mask's pairings can produce (junk and iv
+    // multipliers only shrink it), for the cheap pre-Side reject below
+    const pKeepClean = exactP(traitCount(mask & PASSIVE_MASK), 0);
 
     // merges of two strictly smaller node layers: both sides junk-free, so
     // the clean pKeep holds across the whole double loop
@@ -790,9 +949,9 @@ export function planTraits(
           for (let s2 = 0; s2 < N; s2++) {
             if (B.any[s2] === Infinity) continue;
             const c = CHILD[s1 * N + s2];
-            if (c !== NONE && !(mask === FULL && c === target)) {
+            if (c !== NONE && !couldReachGoal(mask, c)) {
               // cheap reject without building the side
-              if (A.any[s1] + B.any[s2] + 1 / pKeepClean > L.any[c]) continue;
+              if (A.any[s1] + B.any[s2] + 1 / pKeepClean > anyCeil(mask, c)) continue;
             }
             mergeSides(a, sideOfNode(m2, s2), mask);
           }
@@ -978,15 +1137,14 @@ export function planTraits(
     for (const side of [A.p, B.p])
       if (side.kind === "partner" && !side.owned) missingPartners.add(side.species);
     const D = traitCount(mask);
+    const Dp = traitCount(mask & PASSIVE_MASK);
     const J = junkCount(A.load, B.load);
-    const pPlain = final ? pKeepFinal(D, J) : pKeepExact(D, J);
-    const pSpecial = special
-      ? final
-        ? pKeepFinalSpecial(D, J)
-        : pKeepExactSpecial(D, J)
-      : 0;
+    const f = ivFactor(mask, A.p.traitBits, B.p.traitBits);
+    const pPlain = final ? plainFinalP(Dp, J) : plainExactP(Dp, J);
+    const pSpecial = special ? (final ? specialFinalP(Dp, J) : specialExactP(Dp, J)) : 0;
+    // the iv factor multiplies both cakes alike, so it never flips the pick
     const useSpecial = special && specialWins(pPlain, pSpecial);
-    const pKeep = useSpecial ? pSpecial : pPlain;
+    const pKeep = (useSpecial ? pSpecial : pPlain) * f;
     steps.push({
       a: A.p,
       b: B.p,
@@ -1032,7 +1190,7 @@ export function planTraits(
   // hatches, which get the relaxed odds (extra passives on the target are
   // fine, they dilute nothing downstream).
   const totalEggs = goal.pre + 1 / goal.p;
-  return { kind: "plan", traitKeys, prep, steps, totalEggs };
+  return { kind: "plan", traitKeys, ivKeys, prep, steps, totalEggs };
 }
 
 function maskToMap(ownedMask: Uint8Array): Map<number, GenderMask> {

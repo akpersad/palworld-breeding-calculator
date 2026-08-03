@@ -204,3 +204,8 @@ export function setTabOrder(tabs: SettingsData["tabs"]) {
   persist(sanitizeSettings({ ...read(), tabs }), Date.now());
   schedulePush();
 }
+
+export function setEggHours(eggHours: number) {
+  persist(sanitizeSettings({ ...read(), eggHours }), Date.now());
+  schedulePush();
+}

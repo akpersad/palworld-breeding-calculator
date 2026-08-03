@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { childrenOf, PALS, type Pal } from "@/lib/data";
 import { toOwnedMap, useBox } from "@/lib/box";
+import { eggNameOf, fmtDuration, hatchHours } from "@/lib/hatch";
+import { useSettings } from "@/lib/settings";
 import { mismatchNeeds, pairStatus } from "@/lib/planner";
 import { EmptyState, GenderMark, PalIcon, PalLink, PalName, PickerButton, PalPicker } from "./ui";
 
@@ -19,6 +21,7 @@ export function BreedScreen() {
   }, [a, b]);
   const [picking, setPicking] = useState<"a" | "b" | null>(null);
   const box = useBox();
+  const { eggHours } = useSettings();
 
   const results = a && b ? childrenOf(a.idx, b.idx) : [];
   const owned = toOwnedMap(box);
@@ -62,6 +65,9 @@ export function BreedScreen() {
                         {a.name} × {b.name}
                       </p>
                     )}
+                    <p className="tnum text-xs text-ink-muted mt-0.5">
+                      {eggNameOf(child)} · {fmtDuration(hatchHours(child, eggHours) * 60)} to hatch
+                    </p>
                   </div>
                 </PalLink>
               </div>

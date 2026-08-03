@@ -5,9 +5,14 @@ import { track } from "@/lib/analytics";
 import { byInternal, PALS, type Gender, type Pal } from "@/lib/data";
 import { addCopy, getBox, setCopies, toCopiesMap, useBox } from "@/lib/box";
 import type { BoxCopy } from "@/lib/box-shared";
+import { fmtDuration, stepMinutes } from "@/lib/hatch";
+import { useSettings } from "@/lib/settings";
 import { M, F, type PlanStep } from "@/lib/planner";
 import {
+  IV_STAT_INHERIT,
+  IV_STATS,
   planTraits,
+  type IvGoal,
   type PlanOptions,
   type TraitParent,
   type TraitStep,
@@ -22,6 +27,7 @@ import {
   CopySheet,
   CrossIcon,
   GenderRadio,
+  IvInputs,
   PassiveChips,
   PassivePicker,
   isUnnamedKey,
@@ -31,10 +37,13 @@ import { EmptyState, GenderMark, PalIcon, PalLink, PalName, PickerButton, PalPic
 
 const fmtEggs = (eggs: number) => (eggs < 10 ? eggs.toFixed(1) : String(Math.round(eggs)));
 
+const STAT_LABEL = { h: "HP", a: "ATK", d: "DEF" } as const;
+
 /** A pending checkpoint: what the child of one pairing actually hatched with. */
 interface HatchDraft {
   step: TraitStep;
   slots: string[];
+  iv: { h?: number; a?: number; d?: number } | undefined;
   gender: Gender | null;
 }
 
@@ -66,9 +75,11 @@ function toPlannerAvoid(avoidSpecies: readonly string[], avoidCopies: readonly s
 }
 
 export function TraitScreen() {
-  const { target, desired, hatched, avoidSpecies, avoidCopies, specialCake } = useTraitState();
+  const { target, desired, ivGoals, hatched, avoidSpecies, avoidCopies, specialCake } =
+    useTraitState();
   const [picking, setPicking] = useState<"target" | "carrier" | null>(null);
   const [pickingTrait, setPickingTrait] = useState(false);
+  const [floorsOpen, setFloorsOpen] = useState(false);
   const [editPal, setEditPal] = useState<Pal | null>(null);
   const [hatch, setHatch] = useState<HatchDraft | null>(null);
   const [hatchPick, setHatchPick] = useState(false);
@@ -77,16 +88,18 @@ export function TraitScreen() {
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const box = useBox();
+  const { eggHours } = useSettings();
   const copiesMap = useMemo(() => toCopiesMap(box), [box]);
   const plannerAvoid = useMemo(
     () => toPlannerAvoid(avoidSpecies, avoidCopies),
     [avoidSpecies, avoidCopies]
   );
 
+  const floorCount = IV_STATS.filter((k) => ivGoals[k] !== undefined).length;
   const result = useMemo(() => {
-    if (!target || desired.length === 0) return null;
-    return planTraits(desired, target.idx, copiesMap, { ...plannerAvoid, specialCake });
-  }, [target, desired, copiesMap, plannerAvoid, specialCake]);
+    if (!target || (desired.length === 0 && floorCount === 0)) return null;
+    return planTraits(desired, target.idx, copiesMap, { ...plannerAvoid, specialCake, ivGoals });
+  }, [target, desired, copiesMap, plannerAvoid, specialCake, ivGoals, floorCount]);
 
   useEffect(() => {
     if (!result || !target) return;
@@ -94,10 +107,11 @@ export function TraitScreen() {
       kind: result.kind,
       goal: target.name,
       traits: desired.length,
+      floors: floorCount,
       steps: result.kind === "plan" ? result.steps.length : 0,
       specialCake,
     });
-  }, [result, target, desired.length, specialCake]);
+  }, [result, target, desired.length, floorCount, specialCake]);
 
   // hatched copies resolved against the box (a copy can be edited or removed there)
   const hatchedRows = useMemo(
@@ -112,18 +126,28 @@ export function TraitScreen() {
     [hatched]
   );
 
-  // copies that carry a desired trait: the carriers the planner works from
+  // copies that carry a desired trait or meet an IV floor: the carriers the
+  // planner works from
+  const meetsFloor = (c: BoxCopy) =>
+    IV_STATS.some((k) => {
+      const min = ivGoals[k];
+      return min !== undefined && (c.iv?.[k] ?? -1) >= min;
+    });
   const carriers = useMemo(() => {
     const out: { pal: Pal; copy: BoxCopy }[] = [];
     for (const [internal, list] of Object.entries(box)) {
       const pal = byInternal.get(internal);
       if (!pal) continue;
       for (const c of list)
-        if (c.p?.some((p) => desired.includes(p)) && !hatchedKeys.has(`${internal}:${c.id}`))
+        if (
+          (c.p?.some((p) => desired.includes(p)) || meetsFloor(c)) &&
+          !hatchedKeys.has(`${internal}:${c.id}`)
+        )
           out.push({ pal, copy: c });
     }
     return out;
-  }, [box, desired, hatchedKeys]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [box, desired, ivGoals, hatchedKeys]);
 
   // desired traits no copy in the box carries yet
   const uncovered = useMemo(
@@ -133,6 +157,40 @@ export function TraitScreen() {
       ),
     [desired, box]
   );
+
+  // IV floors no measured copy reaches: the plan then prices lucky rerolls
+  const uncoveredFloors = useMemo(
+    () =>
+      IV_STATS.filter((k) => {
+        const min = ivGoals[k];
+        if (min === undefined) return false;
+        return !Object.values(box).some((list) => list.some((c) => (c.iv?.[k] ?? -1) >= min));
+      }),
+    [ivGoals, box]
+  );
+
+  // Best inheritable child IVs per pairing: max of the parents per stat, shown
+  // only when both parents are box copies with that stat measured (a bred or
+  // unmeasured parent could be anything, so no ceiling exists).
+  const ivUpTo = (step: TraitStep): { label: string; v: number }[] | null => {
+    const ivOf = (p: TraitParent) =>
+      p.copyId !== undefined
+        ? box[PALS[p.species].internal]?.find((c) => c.id === p.copyId)?.iv
+        : undefined;
+    const a = ivOf(step.a);
+    const b = ivOf(step.b);
+    if (!a || !b) return null;
+    const out: { label: string; v: number }[] = [];
+    for (const { key, label } of [
+      { key: "h", label: "HP" },
+      { key: "a", label: "ATK" },
+      { key: "d", label: "DEF" },
+    ] as const) {
+      if (a[key] !== undefined && b[key] !== undefined)
+        out.push({ label, v: Math.max(a[key], b[key]) });
+    }
+    return out.length > 0 ? out : null;
+  };
 
   // copies the current plan actually breeds from, to flag logged hatches
   // whose extra passives priced them out
@@ -157,12 +215,12 @@ export function TraitScreen() {
 
   const openHatch = (step: TraitStep, traitKeys: string[]) => {
     const slots = traitKeys.filter((_, i) => step.childTraitBits & (1 << i));
-    setHatch({ step, slots, gender: null });
+    setHatch({ step, slots, iv: undefined, gender: null });
   };
   const confirmHatch = () => {
     if (!hatch || !hatch.gender) return;
     const pal = PALS[hatch.step.child];
-    const copyId = addCopy(pal.internal, hatch.gender, hatch.slots);
+    const copyId = addCopy(pal.internal, hatch.gender, hatch.slots, hatch.iv);
     updateTraitState((s) => ({ ...s, hatched: [...s.hatched, { pal, copyId }] }));
     track("trait_hatch_logged", {
       child: pal.name,
@@ -232,7 +290,11 @@ export function TraitScreen() {
     updateTraitState((s) => ({ ...s, avoidSpecies: [], avoidCopies: [] }));
 
   const hasAnything =
-    target !== null || desired.length > 0 || hatched.length > 0 || avoidSpecies.length > 0;
+    target !== null ||
+    desired.length > 0 ||
+    floorCount > 0 ||
+    hatched.length > 0 ||
+    avoidSpecies.length > 0;
   const reset = () => {
     if (!confirmReset) {
       setConfirmReset(true);
@@ -296,10 +358,32 @@ export function TraitScreen() {
               + trait
             </button>
           )}
+          {floorCount === 0 && !floorsOpen && (
+            <button
+              onClick={() => setFloorsOpen(true)}
+              className="pressable text-xs font-semibold text-ink-muted border border-dashed border-line rounded-full px-2.5 py-1"
+            >
+              + IV floors
+            </button>
+          )}
         </div>
-        {desired.length === 0 && (
+        {(floorCount > 0 || floorsOpen) && (
+          <div className="px-1 flex flex-col gap-1">
+            <IvInputs
+              iv={floorCount > 0 ? ivGoals : undefined}
+              name="Goal minimum"
+              caption="IV floors"
+              onChange={(iv) => updateTraitState((s) => ({ ...s, ivGoals: iv ?? {} }))}
+            />
+            <p className="text-xs text-ink-muted">
+              Keep only children at or above these stats. The plan prices every pairing&apos;s
+              odds of landing them. Blank = any.
+            </p>
+          </div>
+        )}
+        {desired.length === 0 && floorCount === 0 && (
           <p className="px-1 text-xs text-ink-muted">
-            Add up to 4 passive skills the goal pal should end up with.
+            Add up to 4 passive skills the goal pal should end up with, IV floors, or both.
           </p>
         )}
         {desired.length > 0 && (
@@ -328,7 +412,7 @@ export function TraitScreen() {
         )}
       </div>
 
-      {desired.length > 0 && (
+      {(desired.length > 0 || floorCount > 0) && (
         <div className="flex flex-col gap-1.5">
           <h2 className="px-1 text-sm font-semibold text-ink-muted">Carriers in your box</h2>
           {carriers.map(({ pal, copy }) => (
@@ -356,6 +440,16 @@ export function TraitScreen() {
               No pal you&apos;ve entered carries{" "}
               <span className="font-semibold">{uncovered.map(traitLabel).join(", ")}</span> yet.
               The plan needs at least one carrier per trait.
+            </p>
+          )}
+          {uncoveredFloors.length > 0 && (
+            <p className="px-1 text-xs text-ink-muted">
+              No pal you&apos;ve measured reaches{" "}
+              <span className="font-semibold">
+                {uncoveredFloors.map((k) => `${STAT_LABEL[k]} ${ivGoals[k]}+`).join(", ")}
+              </span>
+              . The plan can fish for it with lucky rerolls, but a measured carrier is far
+              cheaper.
             </p>
           )}
         </div>
@@ -473,7 +567,10 @@ export function TraitScreen() {
                 index={i}
                 targetIdx={target.idx}
                 traitKeys={result.traitKeys}
+                ivKeys={result.ivKeys}
                 showCake={specialCake}
+                eggHours={eggHours}
+                ivUpTo={ivUpTo(st)}
                 onHatched={() => openHatch(st, result.traitKeys)}
                 onEditPal={(species) => setEditPal(PALS[species])}
               />
@@ -483,6 +580,8 @@ export function TraitScreen() {
             <p>
               Keep intermediate children that hatch with exactly the marked traits and nothing
               extra. Anything else dilutes the next pairing.
+              {floorCount > 0 &&
+                " Marked IV floors are part of keeping too: the odds already include hatching until the stats land."}
             </p>
             <p>
               Odds count every passive on the copies you&apos;ve entered, and pals without
@@ -494,7 +593,8 @@ export function TraitScreen() {
               After each hatch, tap &ldquo;Hatched it&rdquo; on that pairing and log what you
               got, extra passives and all. Close enough still moves the plan forward: it joins
               your box and the rest of the plan recalculates from your real pal. The egg total
-              also allows for re-hatching when a pairing needs a specific gender.
+              also allows for re-hatching when a pairing needs a specific gender, and time
+              estimates follow your world&apos;s incubation setting (Settings tab).
             </p>
             {specialCake && (
               <p>
@@ -502,6 +602,14 @@ export function TraitScreen() {
                 odds more than double the plain odds. One Vegetable Cake hatches 2 eggs, so
                 those lines show the cake count, rounded up to whole cakes; Special Cakes
                 are one egg each.
+              </p>
+            )}
+            {result.steps.some((st) => ivUpTo(st) !== null) && (
+              <p>
+                IV ceilings take the better parent, per stat. Each stat has about a{" "}
+                {Math.round(IV_STAT_INHERIT * 100)}% chance to come from a parent (either one
+                equally) and rerolls fresh otherwise, so a high-IV parent is a chance, not a
+                promise. Enter IVs on any copy from its edit sheet.
               </p>
             )}
           </div>
@@ -531,10 +639,12 @@ export function TraitScreen() {
       <HatchSheet
         draft={hatch}
         desired={desired}
+        showIv={floorCount > 0}
         onRemoveSlot={(i) =>
           setHatch((h) => (h ? { ...h, slots: h.slots.filter((_, q) => q !== i) } : h))
         }
         onAddSlot={() => setHatchPick(true)}
+        onIv={(iv) => setHatch((h) => (h ? { ...h, iv } : h))}
         onGender={(g) => setHatch((h) => (h ? { ...h, gender: g } : h))}
         onConfirm={confirmHatch}
         onClose={() => setHatch(null)}
@@ -638,8 +748,16 @@ function CopyCard({
   );
 }
 
-/** Chips for the traits behind `bits`. */
-function TraitChips({ bits, traitKeys }: { bits: number; traitKeys: string[] }) {
+/** Chips for the traits (and IV floors) behind `bits`. */
+function TraitChips({
+  bits,
+  traitKeys,
+  ivKeys = [],
+}: {
+  bits: number;
+  traitKeys: string[];
+  ivKeys?: IvGoal[];
+}) {
   return (
     <>
       {traitKeys.map((k, i) =>
@@ -652,6 +770,16 @@ function TraitChips({ bits, traitKeys }: { bits: number; traitKeys: string[] }) 
           </span>
         ) : null
       )}
+      {ivKeys.map((g, i) =>
+        bits & (1 << (traitKeys.length + i)) ? (
+          <span
+            key={g.stat}
+            className="tnum shrink-0 max-w-full truncate text-[11px] font-semibold text-accent bg-accent-soft rounded-full px-2 py-0.5"
+          >
+            {STAT_LABEL[g.stat]} {g.min}+
+          </span>
+        ) : null
+      )}
     </>
   );
 }
@@ -659,10 +787,12 @@ function TraitChips({ bits, traitKeys }: { bits: number; traitKeys: string[] }) 
 function ParentCell({
   parent,
   traitKeys,
+  ivKeys,
   onEdit,
 }: {
   parent: TraitParent;
   traitKeys: string[];
+  ivKeys: IvGoal[];
   onEdit?: () => void;
 }) {
   const pal = PALS[parent.species];
@@ -704,7 +834,9 @@ function ParentCell({
         )}
         {(parent.traits > 0 || parent.junk.length > 0) && (
           <span className="flex flex-wrap items-center gap-1">
-            {parent.traits > 0 && <TraitChips bits={parent.traitBits} traitKeys={traitKeys} />}
+            {parent.traits > 0 && (
+              <TraitChips bits={parent.traitBits} traitKeys={traitKeys} ivKeys={ivKeys} />
+            )}
             {junkNames.map((j, i) => (
               <span
                 key={`junk-${j}-${i}`}
@@ -730,7 +862,10 @@ function TraitStepCard({
   index,
   targetIdx,
   traitKeys,
+  ivKeys,
   showCake,
+  eggHours,
+  ivUpTo,
   onHatched,
   onEditPal,
 }: {
@@ -738,8 +873,13 @@ function TraitStepCard({
   index: number;
   targetIdx: number;
   traitKeys: string[];
+  ivKeys: IvGoal[];
   /** cake choice is live: say on every pairing which cake to bake */
   showCake: boolean;
+  /** the world's incubation setting, for the per-pairing time estimate */
+  eggHours: number;
+  /** best inheritable child IVs, when both parents' are measured */
+  ivUpTo: { label: string; v: number }[] | null;
   onHatched: () => void;
   onEditPal: (species: number) => void;
 }) {
@@ -753,12 +893,14 @@ function TraitStepCard({
         <ParentCell
           parent={step.a}
           traitKeys={traitKeys}
+          ivKeys={ivKeys}
           onEdit={() => onEditPal(step.a.species)}
         />
         <span className="text-ink-muted shrink-0 self-center">×</span>
         <ParentCell
           parent={step.b}
           traitKeys={traitKeys}
+          ivKeys={ivKeys}
           onEdit={() => onEditPal(step.b.species)}
         />
       </div>
@@ -790,7 +932,7 @@ function TraitStepCard({
             </button>
           </span>
           <span className="flex flex-wrap items-center gap-1">
-            <TraitChips bits={step.childTraitBits} traitKeys={traitKeys} />
+            <TraitChips bits={step.childTraitBits} traitKeys={traitKeys} ivKeys={ivKeys} />
             <span className="tnum text-xs text-ink-muted">
               {showCake && (
                 <span className={step.cake === "special" ? "font-semibold text-accent" : undefined}>
@@ -804,9 +946,15 @@ function TraitStepCard({
               {showCake &&
                 step.cake === "vegetable" &&
                 ` (${Math.ceil(step.eggs / 2)} ${Math.ceil(step.eggs / 2) === 1 ? "cake" : "cakes"})`}
+              {` · ${fmtDuration(stepMinutes(step.eggs, child, eggHours))}`}
               {step.junk > 0 && ` · ${step.junk} unwanted in the pool`}
             </span>
           </span>
+          {ivUpTo && (
+            <span className="tnum text-xs text-ink-muted">
+              can inherit IVs up to {ivUpTo.map((s) => `${s.label} ${s.v}`).join(" · ")}
+            </span>
+          )}
         </span>
         <span className="ml-auto shrink-0 flex items-center gap-1.5">
           {step.child === targetIdx && step.final && (
@@ -909,16 +1057,21 @@ function AltSheet({
 function HatchSheet({
   draft,
   desired,
+  showIv,
   onRemoveSlot,
   onAddSlot,
+  onIv,
   onGender,
   onConfirm,
   onClose,
 }: {
   draft: HatchDraft | null;
   desired: readonly string[];
+  /** offer IV entry when the goal has floors (the keeper's stats matter) */
+  showIv: boolean;
   onRemoveSlot: (i: number) => void;
   onAddSlot: () => void;
+  onIv: (iv: HatchDraft["iv"]) => void;
   onGender: (g: Gender) => void;
   onConfirm: () => void;
   onClose: () => void;
@@ -968,6 +1121,9 @@ function HatchSheet({
             onRemove={onRemoveSlot}
             onAdd={onAddSlot}
           />
+          {showIv && (
+            <IvInputs iv={draft.iv} name={`Hatched ${pal.name}`} onChange={onIv} />
+          )}
           <div className="flex items-center gap-3">
             <span className="text-sm text-ink-muted">Hatched gender</span>
             <GenderRadio value={draft.gender} onChange={onGender} label="hatched gender" />
