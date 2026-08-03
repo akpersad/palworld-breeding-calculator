@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { byInternal, PALS, type Gender } from "./data";
 import { M, F, type GenderMask } from "./planner";
-import { sanitizeBox, type BoxCopy, type BoxData, type BoxRecord } from "./box-shared";
+import { sanitizeBox, type BoxCopy, type BoxData, type BoxIv, type BoxRecord } from "./box-shared";
 import type { OwnedCopy } from "./trait-planner";
 
 /**
@@ -290,13 +290,18 @@ export function setCopies(internal: string, copies: readonly BoxCopy[]) {
 }
 
 /** Add one copy (e.g. a logged hatch) and return its id. */
-export function addCopy(internal: string, gender: Gender, passives: string[] | null): string {
+export function addCopy(
+  internal: string,
+  gender: Gender,
+  passives: string[] | null,
+  iv?: BoxIv
+): string {
   const data = read();
   const cur = data[internal] ?? [];
   const id = nextCopyId(cur);
   write({
     ...data,
-    [internal]: [...cur, { id, g: gender === "MALE" ? "m" : "f", p: passives }],
+    [internal]: [...cur, { id, g: gender === "MALE" ? "m" : "f", p: passives, ...(iv ? { iv } : {}) }],
   });
   return id;
 }

@@ -37,7 +37,11 @@ every suggestion is gender-aware, because a pair of males breeds nothing.
   the cake count; junk-shedding steps can never benefit from a Special Cake at all). Every
   pairing also shows its expected time, and when both parents are box copies with measured
   IVs, the best each stat can inherit ("can inherit IVs up to HP 85 · ATK 90"); equally
-  junky copies tiebreak toward better IVs. The session (goal, desired traits, route
+  junky copies tiebreak toward better IVs. The goal can also demand per-stat IV floors
+  ("ATK 90+"): measured copies at or above a floor become carriers of it, every pairing's
+  odds include the real IV inheritance roll (5/9 chance per stat, either parent equally,
+  rerolls can luck past a floor), and keepers are hatched until the stats land, so routes
+  are chosen and priced IV-aware end to end. The session (goal, desired traits, IV floors, route
   choices, cake toggle) persists per device (`src/lib/trait-store.ts`); the pals themselves
   live in the box and sync. Design and invariants: `src/lib/trait-planner.ts` header and
   `scripts/verify-trait-planner.mts`.

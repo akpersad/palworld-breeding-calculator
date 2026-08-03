@@ -7,10 +7,11 @@
  *
  * Covers: goal + desired-trait entry, cataloging carrier copies through the
  * staged sheet, plan odds that price the junk (40% for a 2-wanted 1-junk
- * pool), per-copy IV entry surfacing the child's per-stat ceiling, the plan
- * staying put while a sheet is mid-edit (the old per-chip replan bug), the
- * Other-routes sheet, logging a hatch at a checkpoint, the replan reaching
- * "done", persistence across reload, and Start over.
+ * pool), per-copy IV entry surfacing the child's per-stat ceiling, goal IV
+ * floors repricing pairings with the inheritance roll, the plan staying put
+ * while a sheet is mid-edit (the old per-chip replan bug), the Other-routes
+ * sheet, logging a hatch at a checkpoint, the replan reaching "done",
+ * persistence across reload, and Start over.
  */
 import { spawn } from "node:child_process";
 import { chromium, type Page } from "playwright";
@@ -147,6 +148,18 @@ try {
   await page.getByText("can inherit IVs up to HP 80 · ATK 90 · DEF 60").waitFor();
   await page.getByText("40% per egg", { exact: false }).waitFor();
   console.log("ok: measured IVs surface the child's per-stat ceiling");
+
+  // An ATK 80 floor on the goal: Chikipi (ATK 90) carries it, Lamball (70)
+  // does not, so the covering final multiplies by 5/18 + (4/9)(21/101):
+  // 0.4 x 0.3702 = 14.8% -> "15% per egg". Clearing the floor restores 40%.
+  await page.getByRole("button", { name: "+ IV floors" }).click();
+  await page.getByLabel("Goal minimum ATK IV").fill("80");
+  await page.getByText("ATK 80+", { exact: false }).first().waitFor();
+  await page.getByText("15% per egg", { exact: false }).waitFor();
+  console.log("ok: IV floor reprices the pairing with the inheritance roll");
+  await page.getByLabel("Goal minimum ATK IV").fill("");
+  await page.getByText("40% per egg", { exact: false }).waitFor();
+  console.log("ok: clearing the floor restores the plain odds");
 
   // Special Cakes on: every pairing says which cake to bake. This final
   // pool (2 wanted + 1 junk = 3) fits the forced pick, so it becomes a

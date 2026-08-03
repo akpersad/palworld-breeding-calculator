@@ -53,8 +53,10 @@ pattern via `/api/pins` (`hatchery:pins:*`, `src/lib/pins.ts` +
 The Traits tab has its own planner, `src/lib/trait-planner.ts` (design notes
 in its header; inheritance constants sourced from PalCalc). It plans from the
 box's per-copy data (`src/lib/box-shared.ts`: copies with gender + passive
-list, `p: null` = not entered yet): desired traits go in, carriers and the
-cheapest partner copies come out derived. Any change to it must pass
+list + optional measured IVs, `p: null` = not entered yet): desired traits
+and per-stat IV floors (`ivGoals`) go in, carriers and the cheapest partner
+copies come out derived, with every pairing priced by the passive-pool AND
+IV-inheritance rolls. Any change to it must pass
 `npx tsx scripts/verify-trait-planner.mts`. The tab's UI flow (staged copy
 entry via `src/components/CopySheet.tsx`, replanning only on Save,
 alternatives, hatch checkpoints, persistence) has an end-to-end drive in

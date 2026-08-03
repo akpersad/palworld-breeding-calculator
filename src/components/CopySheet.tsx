@@ -27,11 +27,13 @@ const IV_FIELDS: { key: keyof BoxIv; label: string }[] = [
 export function IvInputs({
   iv,
   name,
+  caption = "IVs",
   onChange,
 }: {
   iv: BoxIv | undefined;
   /** accessible prefix, e.g. "Lamball copy 1" */
   name: string;
+  caption?: string;
   onChange: (iv: BoxIv | undefined) => void;
 }) {
   const set = (key: keyof BoxIv, raw: string) => {
@@ -43,7 +45,7 @@ export function IvInputs({
   };
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="text-xs font-semibold text-ink-muted">IVs</span>
+      <span className="text-xs font-semibold text-ink-muted">{caption}</span>
       {IV_FIELDS.map(({ key, label }) => (
         <label key={key} className="flex items-center gap-1 text-xs text-ink-muted">
           {label}

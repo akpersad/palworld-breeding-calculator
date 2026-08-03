@@ -242,9 +242,26 @@ stays fast); Traits pairings whose parents are both measured box copies show
 with the 5/9 per-stat inherit chance explained in the footer; constants
 exported from `trait-planner.ts` as `IV_ROLL`/`IV_STAT_INHERIT`); and the
 partner-copy pick tiebreaks equal junk loads toward the higher IV total, so
-IV data can only improve a route, never re-price one. Full IV routing
-(min-parent-IV constraints in the search) stays gated on the friend group
-actually entering IV data, as planned.
+IV data can only improve a route, never re-price one.
+
+**Shipped same day, full IV routing (user request: endgame optimizing for
+IVs):** the Traits goal takes per-stat IV FLOORS (`PlanOptions.ivGoals`,
+"ATK 90+"), each one a mask bit after the passive bits. A measured copy at
+or above a floor carries it (and becomes a carrier even with no desired
+passive); every pairing multiplies pKeep by the real roll — a stat slot
+inherits with probability 5/9, split evenly between parents, and a rerolled
+slot still clears the floor with (101-min)/101 — so floors carried by
+both/one/neither parent cost 5/9 / 5/18 / ~nothing plus that luck term.
+Pairings also relax into iv-superset layers at the luck odds, which is the
+"hatch and hope" bootstrap when nothing measured reaches a floor. Passive
+pool math is untouched (a pure-IV hop needs a junk-free pool to keep a
+clean child; with no desired passives at all, passives are irrelevant), the
+cake rule compares passive parts only, and hatch checkpoints log the
+keeper's stats. Worst case (4 passives + 3 floors, 128 layers) plans in
+~1s on desktop vs ~0.2s before; fine for replan-on-Save. Session floors
+persist in `trait-store.ts`; model verified per-multiplier in
+`verify-trait-planner.mts` (carry 0/1/2 scenarios, iv-only goals, fuzz
+with random floors) and driven in `e2e-traits.mts`.
 
 ### 1.10 Mutation awareness
 **Value: low-medium / Effort: small**
