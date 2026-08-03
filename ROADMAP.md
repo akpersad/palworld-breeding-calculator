@@ -91,6 +91,17 @@ wanted toggles, and `partnerJunk` annotations are gone. Session state moved
 to `hatchery.traits.v2` (v1 carries over goal + desired traits + "#n"
 counter; pal data now lives in the box). 1.1 is essentially complete.
 
+**Shipped (2026-08-03, plan-stability fix):** plain partners the plan breeds
+fresh now price at `ASSUMED_PASSIVES` (2) ride-alongs, same as uncataloged
+copies. They were modeled clean, so a hypothetical partner always beat the
+real one just hatched: logging a bred partner with even one passive made its
+pairing look 5x worse (exact keeper, 40% -> 8%) and the optimizer rerouted
+the "first, breed these partners" prep to a different species every time,
+a treadmill the user could never exit. Now a logged hatch with junk at or
+below the assumption keeps the route and improves its odds; regression
+scenario ("fresh partner assumes junk" / "logged hatch keeps the pairing")
+in `verify-trait-planner.mts`.
+
 ### 1.2 Cost-aware planning (fix the known quirk)
 **Value: high / Effort: medium**
 

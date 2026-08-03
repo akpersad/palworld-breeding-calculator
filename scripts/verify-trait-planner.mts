@@ -10,7 +10,10 @@
  *    box copies with their real trait bits and junk.
  * 3. Copy selection: a partner parent that names a copy names the cheapest
  *    one of that species and gender (fewest junk passives, cataloged beating
- *    assumed on ties); uncataloged copies are priced at ASSUMED_PASSIVES.
+ *    assumed on ties); uncataloged copies AND partners bred fresh are priced
+ *    at ASSUMED_PASSIVES (a fresh hatch is never assumed clean, so a real,
+ *    entered copy never loses to a hypothetical one and the plan stays put
+ *    as hatches get logged).
  * 4. Odds: pKeep matches the inheritance model recomputed independently here
  *    (exact keeper for intermediates, covering roll for the final child),
  *    with the pool diluted by the parents' deduped junk. With specialCake
@@ -239,8 +242,8 @@ function validatePlan(
         : Array<null>(ASSUMED_PASSIVES).fill(null);
     }
     if (side.kind === "partner") {
-      if (side.gender !== null && side.copyId === undefined) return []; // bred clean
-      if (!side.owned) return [];
+      // a partner bred fresh is assumed junky, same as an uncataloged copy
+      if (!side.owned) return Array<null>(ASSUMED_PASSIVES).fill(null);
       const g =
         side.gender ?? (boxAvail[side.species] & M ? "MALE" : "FEMALE");
       return best.get(`${side.species}:${g}`)?.junk ?? [];
@@ -757,6 +760,57 @@ const teaChild = childOf(lamball, "MALE", chikipi, "FEMALE")!;
       r2.prep.some((p) => p.child === partner.species),
       `prep=[${r2.prep.map((p) => PALS[p.child].name)}]`
     );
+  }
+}
+
+{
+  // regression (2026-08): a partner the plan breeds fresh prices at
+  // ASSUMED_PASSIVES ride-alongs, so logging the real hatch (junk at or
+  // below the assumption) keeps the route and clears its prep instead of
+  // flipping to a different "clean on paper" partner every time
+  const eoc = idx("Eye of Cthulhu");
+  const copies: Copies = new Map([
+    [lamball, [copy("a", "MALE", ["#1"])]],
+    [chikipi, [copy("b", "MALE", ["Brave"])]],
+    [eoc, [copy("c", "FEMALE", [])]],
+  ]);
+  const r = planTraits(["#1"], teaChild, copies);
+  if (validatePlan("fresh partner assumes junk", r, ["#1"], teaChild, copies) && r.kind === "plan") {
+    const st = r.steps[r.steps.length - 1];
+    const partner = st.a.kind === "partner" ? st.a : st.b;
+    check(
+      "fresh partner carries assumed junk",
+      !partner.owned && sameJunk(partner.junk, Array<null>(ASSUMED_PASSIVES).fill(null)),
+      JSON.stringify(partner)
+    );
+    check("fresh partner dilutes the pool", st.junk === ASSUMED_PASSIVES, `junk=${st.junk}`);
+    // log the hatch: the bred partner joins the box with one ride-along
+    const logged = new Map(copies);
+    logged.set(partner.species, [
+      ...(copies.get(partner.species) ?? []),
+      copy("hatched", partner.gender ?? "FEMALE", ["Coward"]),
+    ]);
+    const r2 = planTraits(["#1"], teaChild, logged);
+    if (validatePlan("logged hatch replan", r2, ["#1"], teaChild, logged) && r2.kind === "plan") {
+      const st2 = r2.steps[r2.steps.length - 1];
+      const partner2 = st2.a.kind === "partner" ? st2.a : st2.b;
+      check(
+        "logged hatch keeps the pairing",
+        st2.a.species === st.a.species && st2.b.species === st.b.species,
+        `${PALS[st2.a.species].name} x ${PALS[st2.b.species].name}`
+      );
+      check(
+        "logged hatch is the copy the plan uses",
+        partner2.owned === true && partner2.copyId === "hatched",
+        JSON.stringify(partner2)
+      );
+      check(
+        "logged hatch only improves the total",
+        r2.totalEggs <= r.totalEggs + 1e-9,
+        `${r2.totalEggs} vs ${r.totalEggs}`
+      );
+      check("logged hatch clears the prep", r2.prep.length === 0, `${r2.prep.length} prep steps`);
+    }
   }
 }
 

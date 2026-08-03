@@ -20,11 +20,19 @@ import { M, F, makePlanner, type GenderMask, type PlanStep } from "./planner";
  *   beating assumed on ties, then the higher measured IV total — equal cost,
  *   better stats) is the one a pairing uses, and the plan reports which copy
  *   that is (TraitParent.copyId).
- * Freshly bred partners and intermediate keepers stay modeled as clean: a
- * keeper is hatched until it carries exactly the desired set and nothing
- * else. `avoid` removes specific species or copies from the user's side of
- * the search (sources and partners); breeding chains may still produce an
- * avoided species fresh.
+ * Intermediate keepers stay modeled as clean: a keeper is hatched until it
+ * carries exactly the desired set and nothing else, and its egg cost prices
+ * those retries. A plain partner the plan breeds fresh is NOT clean: a real
+ * hatch picks up random extras, so it is assumed to carry ASSUMED_PASSIVES
+ * ride-alongs, exactly like an uncataloged copy. This keeps the plan stable
+ * as the user logs what they bred: a partner the plan invents never looks
+ * cheaper than the real copy it asked for, so entering a hatch with junk at
+ * or below the assumption can only hold or improve the chosen route (it
+ * used to flip the route on every entry, because hypothetical partners were
+ * priced clean and always beat the real, junky pal just hatched). `avoid`
+ * removes specific species or copies from the user's side of the search
+ * (sources and partners); breeding chains may still produce an avoided
+ * species fresh.
  *
  * Inheritance model (constants from PalCalc's GameConstants.cs, reverse-
  * engineered by /u/mgxts): the game rolls how many passives to inherit from
@@ -108,7 +116,11 @@ import { M, F, makePlanner, type GenderMask, type PlanStep } from "./planner";
  * both cakes.
  */
 
-/** Ride-along passives assumed on a copy whose passives aren't entered yet. */
+/**
+ * Ride-along passives assumed on a copy whose passives aren't entered yet,
+ * and on a plain partner the plan breeds fresh (a hatch is never clean by
+ * default: the game rolls 0-3 random extras on top of the inherited pool).
+ */
 export const ASSUMED_PASSIVES = 2;
 
 /** P(the game rolls to inherit exactly k passives), k = 1..4. */
@@ -905,11 +917,13 @@ export function planTraits(
       const pFree = bm === 0 && set ? marg : Infinity;
       const pFill = bm === 0 ? set : null;
       // The chosen copy's junk applies to the owned gender; a bred pal of the
-      // missing gender hatches clean. When the two loads differ the pairing
-      // is priced per gender (the carrier-hatches-first pathway drops out of
-      // the restricted variants; a negligible overestimate in that corner).
-      const lm = bm & M ? loadM[f] : null;
-      const lf = bm & F ? loadF[f] : null;
+      // missing gender is assumed to hatch with ASSUMED_PASSIVES ride-alongs,
+      // like any pal whose passives aren't entered. When the two loads differ
+      // the pairing is priced per gender (the carrier-hatches-first pathway
+      // drops out of the restricted variants; a negligible overestimate in
+      // that corner).
+      const lm = bm & M ? loadM[f] : ASSUMED_LOAD;
+      const lf = bm & F ? loadF[f] : ASSUMED_LOAD;
       if (sameLoad(lm, lf)) {
         attempt(f, pAtM, pAtF, pFree, lm, pFill, -1 - f * 3, 0);
       } else {
@@ -1045,16 +1059,22 @@ export function planTraits(
       const enc = -1 - ref;
       const f = Math.floor(enc / 3);
       const gc = enc % 3;
+      // mirrors the pricing loads: the owned gender's chosen copy, assumed
+      // ride-alongs when the gender would be bred fresh
       const load =
         gc === 1
-          ? loadM[f]
+          ? boxMask[f] & M
+            ? loadM[f]
+            : ASSUMED_LOAD
           : gc === 2
-            ? loadF[f]
+            ? boxMask[f] & F
+              ? loadF[f]
+              : ASSUMED_LOAD
             : boxMask[f] & M
               ? loadM[f]
               : boxMask[f] & F
                 ? loadF[f]
-                : null;
+                : ASSUMED_LOAD;
       const owned =
         gc === 1 ? (boxMask[f] & M) !== 0 : gc === 2 ? (boxMask[f] & F) !== 0 : boxMask[f] !== 0;
       // Either-gender refs still attribute a copy when only one gender is
@@ -1121,8 +1141,10 @@ export function planTraits(
     const A = parentFromRef(refA);
     const B = parentFromRef(refB);
     // An either-gender partner still breeds fresh when the other side's
-    // fixed gender forces the one the box lacks (only a clean single-gender
-    // copy prices either-gender; junky loads split per gender upstream).
+    // fixed gender forces the one the box lacks (either-gender pricing only
+    // survives when both genders carry the same load, e.g. an uncataloged
+    // copy vs a fresh hatch, both assumed; differing loads split per gender
+    // upstream, so the flip never changes the junk already priced).
     const forceFresh = (p: TraitParent, other: TraitParent): void => {
       if (p.kind !== "partner" || p.gender !== null || other.gender === null) return;
       const need: Gender = other.gender === "MALE" ? "FEMALE" : "MALE";
