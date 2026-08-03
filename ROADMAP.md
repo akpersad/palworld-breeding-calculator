@@ -205,6 +205,19 @@ plus per-species egg size covers it. PalCalc already proves per-step time
 estimates are the single most useful number on a plan step. Supersedes the
 "Research" flag on 5.4; the two ship together.
 
+**Shipped (2026-08-03, with 5.4):** research re-verified the model first
+(PalCalc's `EggSizeMinRarity` + paldb.cc boundary probes + wiki.gg): egg size
+is the child's rarity — regular below 5, Large 5-7, Huge 8+ (the old note's
+"9+" was wrong at the 8 boundary) — the egg NAME comes from the primary
+element (stems shipped per pal in `pals.json` via `build-data.mjs`), and the
+divisors 12/2/1 held up. Math lives in `src/lib/hatch.ts`: hatch = setting ÷
+divisor ÷ 2 (comfortable incubator assumed, the community-measured max), a
+step's wall-clock = eggs × 5 min + one incubation tail, coarse `~` formatting
+throughout. The world setting is `SettingsData.eggHours` (default 72, the
+Settings tab's "Incubation time" field, account-synced). Surfaced on Plan
+steps and totals, pinned checklist rows, Traits pairings, and Breed results.
+Passive speed-ups (Philanthropist/Babysitter) deliberately unmodeled.
+
 ### 1.9 IV tracking and IV-aware tiebreaking
 **Value: medium / Effort: medium-large / Depends on: box copy schema addition**
 
@@ -220,6 +233,18 @@ as the constants source like we did for passives. Concretely (from the 4.3
 audit): `IVInheritanceWeights` 3/2/1 = 50% / 33.3% / 16.7% for inheriting
 1/2/3 IVs, shipped in our pinned db v27's `BreedingMechanics` section; this
 corrected PalCalc's older hand-measured 50/25/25 estimate.
+
+**Shipped (2026-08-03), scope (a)+(b) plus the light half of (c):** box
+copies take optional IVs (`iv: {h, a, d}`, each stat 0-100 and independently
+omittable, entered behind a "+ IVs" chip in the copy sheet so the fast path
+stays fast); Traits pairings whose parents are both measured box copies show
+"can inherit IVs up to HP x · ATK y · DEF z" (per-stat max of the parents,
+with the 5/9 per-stat inherit chance explained in the footer; constants
+exported from `trait-planner.ts` as `IV_ROLL`/`IV_STAT_INHERIT`); and the
+partner-copy pick tiebreaks equal junk loads toward the higher IV total, so
+IV data can only improve a route, never re-price one. Full IV routing
+(min-parent-IV constraints in the search) stays gated on the friend group
+actually entering IV data, as planned.
 
 ### 1.10 Mutation awareness
 **Value: low-medium / Effort: small**
@@ -424,6 +449,19 @@ Make plan steps checkable, persist progress (it syncs now), and when a step
 completes, offer "add child to box" in one tap. Multiple pinned plans. This
 turns Hatchery from a calculator into the thing you actually run during play.
 
+**Shipped (2026-08-03):** a "Pin plan" button freezes the shown plan into a
+checklist card under the planner (one pin per target and mode; re-pinning
+replaces the snapshot and keeps the checks whose steps survived). Steps
+check off individually (progress keyed by the step's child, which is unique
+within a plan), and a checked step offers one-tap "Add ♂/♀ to box" chips for
+exactly the genders the step tells you to keep, minus what the box already
+has. Cards re-validate against the live box through `reviveSteps`: ownership
+flags stay fresh, and a box that no longer executes the frozen chain gets a
+note instead of a broken card. Storage is `src/lib/pins-shared.ts` +
+`src/lib/pins.ts` + `/api/pins` (`hatchery:pins:<user>`), a third synced
+record cut from the settings pattern: LWW by updatedAt, per-account, covered
+by the same dev-store guard. Unpinning is two-tap to protect progress.
+
 ### 5.2 Wishlist
 **Value: medium / Effort: small-medium**
 
@@ -443,6 +481,11 @@ sort by paldex/name. Matters most inside Find ("fire pal I can actually make").
 Show egg type (and hatch time) on plan steps and breed results if present in
 db.json; verify against 1.0. Helps decide whether a 6-step chain is an evening
 or a weekend.
+
+**Shipped (2026-08-03, with 1.8):** db.json has no egg data, so the pipeline
+derives it (element stem at build time, size from rarity at runtime; see the
+1.8 note). Plan steps show "Large Damp Egg · ~1.4 h", Breed results show the
+egg and its hatch time.
 
 ### 5.5 Full offline PWA
 **Value: medium / Effort: small-medium**
@@ -556,7 +599,9 @@ multiple boxes, 5.3 picker filters, 2.4 box undo, 5.5 full offline icons,
 completion, 1.10 mutation notes, 1.6 multi-target planning.
 
 Shipped rows kept for history: 2.1 box model v2 (2026-07-29), 1.1 passive
-planning v1/v1.1/v2 (2026-07-26 → 2026-07-29).
+planning v1/v1.1/v2 (2026-07-26 → 2026-07-29). Table rows 1-4 shipped
+2026-07-31; rows 5-7 (1.9 IVs, 5.1 plan checklist, 1.8+5.4 expected time)
+shipped 2026-08-03. Next up: row 8.
 
 Items deliberately not listed: monetization, social features.
 Personal tool; the locked decisions still stand except where noted (sync

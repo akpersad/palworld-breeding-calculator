@@ -11,9 +11,14 @@ every suggestion is gender-aware, because a pair of males breeds nothing.
   genders (with exactly which gender you're missing) / own one / own neither.
 - **Plan** — shortest breeding chain from your box to a target. Bred intermediates count as
   either gender (re-hatch the egg); owned pals only count as the genders you have. Every step
-  says which gender to keep and the expected eggs at that pairing (real per-species gender
-  odds, re-hatches included), with the plan's expected total up top; equally short routes are
-  broken toward the cheaper hatch.
+  says which gender to keep, the expected eggs at that pairing (real per-species gender
+  odds, re-hatches included), the egg it hatches from (element + size), and an expected
+  time (5 min per egg at the farm plus incubation from your world setting); the plan's
+  totals sit up top, and equally short routes are broken toward the cheaper hatch. A shown
+  plan can be pinned: pinned plans are frozen checklists (one per target and mode) that
+  live under the planner, with per-step check-off, one-tap "add the child to your box" in
+  the gender the step needs, and progress synced to the account (`/api/pins`, same
+  last-write-wins record shape as settings).
 - **Traits** — funnel passive skills from the pals you own into a goal species. Declare the
   goal's desired traits once (named from the game list, or tracked unnamed; the same named
   passive on two pals fills one goal slot); every box copy that carries one becomes a carrier
@@ -29,14 +34,18 @@ every suggestion is gender-aware, because a pair of males breeds nothing.
   wait-optimal cake next to its odds: Special Cake only where its forced 4-passive pass-down
   more than doubles the plain odds (clean multi-trait hops), Vegetable Cake everywhere else
   (identical odds to plain, but 2 eggs per bake halve the waits, so those lines also show
-  the cake count; junk-shedding steps can never benefit from a Special Cake at all). The session (goal, desired traits, route
+  the cake count; junk-shedding steps can never benefit from a Special Cake at all). Every
+  pairing also shows its expected time, and when both parents are box copies with measured
+  IVs, the best each stat can inherit ("can inherit IVs up to HP 85 · ATK 90"); equally
+  junky copies tiebreak toward better IVs. The session (goal, desired traits, route
   choices, cake toggle) persists per device (`src/lib/trait-store.ts`); the pals themselves
   live in the box and sync. Design and invariants: `src/lib/trait-planner.ts` header and
   `scripts/verify-trait-planner.mts`.
 - **Box** — mark owned pals per gender, with optional per-copy depth: every copy you own with
-  its gender and full passive list, edited through "Copies & passives" on a pal's page or
-  straight from a Traits pairing. Search, export/import JSON, clear. Legacy exports (m/f
-  flags) still import; each flag becomes one copy with passives not yet entered.
+  its gender, full passive list, and (optionally) measured IVs (0-100 per stat, any subset),
+  edited through "Copies & passives" on a pal's page or straight from a Traits pairing.
+  Search, export/import JSON, clear. Legacy exports (m/f flags) still import; each flag
+  becomes one copy with passives not yet entered.
 - **Pals** — the full directory: search, element and work-suitability filters, stat sorting.
   Every pal icon in the app links to its `/pal/[slug]` dossier page.
 - **Items** — crafting calculator. Pick a craftable item or buildable structure plus a
@@ -50,16 +59,19 @@ every suggestion is gender-aware, because a pair of males breeds nothing.
   checks: `scripts/verify-crafting.mts`.
 - **Settings** — always the sixth tab. The bottom nav shows five of the seven tabs above;
   one ordered list picks which five and their order (rows below the divider are hidden but
-  their screens stay reachable). Default: Breed · Plan · Traits · Box · Items. Synced to
-  the account (`/api/settings`, last-write-wins like the box).
+  their screens stay reachable). Default: Breed · Plan · Traits · Box · Items. Also holds
+  the world's incubation setting ("Time (h) to Incubate Massive Egg", default 72), which
+  drives every time estimate. Synced to the account (`/api/settings`, last-write-wins like
+  the box).
 
 ## Data
 
 1.0 breeding data (v27) from [PalCalc](https://github.com/tylercamp/palcalc) release v1.18.3,
 datamined from the game files (audited against it 2026-07-31; v27 also carries the scraped
 `BreedingMechanics` inheritance weights that confirm the trait planner's constants). Raw dumps live in `data/` (pinned inputs, committed);
-`npm run data` regenerates `src/data/pals.json` (roster + gender ratios + a compact 299×299
-child matrix + the two gendered Katress/Wixen combos), `src/data/passives.json` (the 115
+`npm run data` regenerates `src/data/pals.json` (roster + gender ratios + per-pal egg name
+stems + a compact 299×299 child matrix + the two gendered Katress/Wixen combos),
+`src/data/passives.json` (the 115
 standard passive skills for the Traits tab), the server-side dossier/directory datasets, and
 copies pal icons to `public/pals/`. When a game patch lands, replace `data/db.json` +
 `data/breeding.json` from a newer PalCalc release and rerun.
@@ -87,8 +99,8 @@ dev); on Vercel: Project → Settings → Environment Variables.
 - `INVITE_CODE` — required to create an account on /login; share it with the friend group.
 
 Account records live at `hatchery:user:<name>` (scrypt-hashed passwords); each account has
-its own box at `hatchery:box:<name>:default` and app settings (tab layout) at
-`hatchery:settings:<name>`. Session cookies are HMAC-signed usernames, so the proxy verifies
+its own box at `hatchery:box:<name>:default`, app settings (tab layout, incubation hours) at
+`hatchery:settings:<name>`, and pinned plans at `hatchery:pins:<name>`. Session cookies are HMAC-signed usernames, so the proxy verifies
 them without touching Redis. `scripts/migrate-box.mts` copies the pre-accounts
 `hatchery:box` record into an account's box (dry run by default; see its header).
 
@@ -98,7 +110,9 @@ PostHog, armed only when `NEXT_PUBLIC_POSTHOG_KEY` is set at build time (Vercel 
 unset = every hook is a no-op). Events are identified by account username. Besides
 autocapture, the explicit signals: `tab_viewed`, `plan_viewed`, `trait_plan_viewed`,
 `trait_hatch_logged`, `trait_alts_viewed`, `trait_alt_picked`, `trait_cake_toggled`,
-`trait_reset`, `box_copies_saved`, `item_target_picked`, `settings_tabs_changed`.
+`trait_reset`, `box_copies_saved`, `item_target_picked`, `settings_tabs_changed`,
+`settings_egg_hours_changed`, `plan_pinned`, `plan_unpinned`, `plan_step_toggled`,
+`plan_child_added`.
 Traffic proxies through `/ingest` (rewrites in `next.config.ts`) so content blockers keep it;
 `/ingest` is exempt from the auth gate in `src/proxy.ts`, and must stay that way or the login
 page's own pageviews bounce to /login. Wrappers live in `src/lib/analytics.ts`, boot in
@@ -111,8 +125,8 @@ webdriver/headless browsers, so Playwright runs must mask `navigator.webdriver` 
 ```bash
 npm run dev      # local, no login gate, in-memory store
 npm run build    # production build
-npm run e2e      # auth + sync smoke: signup, toggle, sign out, second account, items plan, settings sync
-npm run e2e:traits  # Traits tab drive: staged copy entry, junk odds, alternatives, hatch logging, reset
+npm run e2e      # auth + sync smoke: signup, toggle, sign out, second account, items plan, settings sync, pinned plan checklist
+npm run e2e:traits  # Traits tab drive: staged copy entry, junk odds, IV ceilings, alternatives, hatch logging, reset
 vercel           # or push to a git repo linked to Vercel
 ```
 

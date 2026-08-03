@@ -17,8 +17,9 @@ import { M, F, makePlanner, type GenderMask, type PlanStep } from "./planner";
  *   (passives null) is assumed to carry ASSUMED_PASSIVES ride-alongs, so an
  *   unentered pal never looks artificially cheaper than a cataloged one.
  * - per species and gender, the cheapest copy (fewest junk passives, known
- *   beating assumed on ties) is the one a pairing uses, and the plan reports
- *   which copy that is (TraitParent.copyId).
+ *   beating assumed on ties, then the higher measured IV total — equal cost,
+ *   better stats) is the one a pairing uses, and the plan reports which copy
+ *   that is (TraitParent.copyId).
  * Freshly bred partners and intermediate keepers stay modeled as clean: a
  * keeper is hatched until it carries exactly the desired set and nothing
  * else. `avoid` removes specific species or copies from the user's side of
@@ -138,6 +139,17 @@ function pKeepFinalSpecial(D: number, J: number): number {
   return CHOOSE[P - D][4 - D] / CHOOSE[P][4];
 }
 
+/**
+ * IV inheritance (1.9): the game rolls how many of the 3 IV stats (HP/ATK/DEF)
+ * the child inherits from its parents with weights 3/2/1 for 1..3 — scraped
+ * from the game files (db v27 `BreedingMechanics.IVInheritanceWeights`, which
+ * corrected PalCalc's older hand-measured 50/25/25). An inherited stat comes
+ * from either parent evenly; a stat that isn't inherited rerolls fresh.
+ */
+export const IV_ROLL = [0, 3 / 6, 2 / 6, 1 / 6];
+/** P(a specific stat is inherited from a parent rather than rerolled): E[stats]/3. */
+export const IV_STAT_INHERIT = (IV_ROLL[1] + 2 * IV_ROLL[2] + 3 * IV_ROLL[3]) / 3;
+
 /** One copy from the user's box, as the planner sees it. */
 export interface OwnedCopy {
   /** stable id, unique within its species */
@@ -145,6 +157,8 @@ export interface OwnedCopy {
   gender: Gender;
   /** full passive list when entered; null = not cataloged yet */
   passives: readonly string[] | null;
+  /** measured IVs (0-100 per stat), when known; only ever a tiebreaker */
+  iv?: { h?: number; a?: number; d?: number };
 }
 
 export interface PlanOptions {
@@ -397,8 +411,9 @@ export function planTraits(
   // ---------------------------------------------------------------------
   // Split the box into sources (carriers) and plain-partner candidates, and
   // pick the cheapest partner copy per species and gender. Ties prefer a
-  // cataloged copy over an assumed one, then the earlier copy, so the choice
-  // is stable.
+  // cataloged copy over an assumed one, then higher measured IVs (equal cost
+  // either way, so the child can inherit better stats), then the earlier
+  // copy, so the choice is stable.
   const sources: Source[] = [];
   const boxMask = new Uint8Array(N);
   const chainMask = new Uint8Array(N);
@@ -412,6 +427,7 @@ export function planTraits(
     interface BestPick {
       eff: number;
       cat: boolean;
+      ivSum: number;
       load: JunkLoad | null;
       id: string;
     }
@@ -436,9 +452,15 @@ export function planTraits(
       const cat = c.passives !== null;
       const load = cat ? junkOf(c.passives as readonly string[]) : ASSUMED_LOAD;
       const eff = loadSize(load);
+      const ivSum = (c.iv?.h ?? 0) + (c.iv?.a ?? 0) + (c.iv?.d ?? 0);
       const best: BestPick | null = c.gender === "MALE" ? bestM : bestF;
-      if (!best || eff < best.eff || (eff === best.eff && cat && !best.cat)) {
-        const pick: BestPick = { eff, cat, load, id: c.id };
+      if (
+        !best ||
+        eff < best.eff ||
+        (eff === best.eff &&
+          (cat !== best.cat ? cat : ivSum > best.ivSum))
+      ) {
+        const pick: BestPick = { eff, cat, ivSum, load, id: c.id };
         if (c.gender === "MALE") bestM = pick;
         else bestF = pick;
       }

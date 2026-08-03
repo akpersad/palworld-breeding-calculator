@@ -7,9 +7,10 @@
  *
  * Covers: goal + desired-trait entry, cataloging carrier copies through the
  * staged sheet, plan odds that price the junk (40% for a 2-wanted 1-junk
- * pool), the plan staying put while a sheet is mid-edit (the old per-chip
- * replan bug), the Other-routes sheet, logging a hatch at a checkpoint, the
- * replan reaching "done", persistence across reload, and Start over.
+ * pool), per-copy IV entry surfacing the child's per-stat ceiling, the plan
+ * staying put while a sheet is mid-edit (the old per-chip replan bug), the
+ * Other-routes sheet, logging a hatch at a checkpoint, the replan reaching
+ * "done", persistence across reload, and Start over.
  */
 import { spawn } from "node:child_process";
 import { chromium, type Page } from "playwright";
@@ -128,6 +129,24 @@ try {
   await page.getByText("40% per egg", { exact: false }).waitFor();
   await page.getByText("1 unwanted in the pool", { exact: false }).waitFor();
   console.log("ok: plan prices the diluted pool at 40% per egg");
+
+  // IVs (1.9): measure both carriers; the pairing shows the per-stat ceiling
+  // (the better parent per stat) and the odds stay put, IVs only tiebreak.
+  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await page.getByRole("button", { name: "+ IVs" }).click();
+  await page.getByLabel("Lamball copy 1 HP IV").fill("80");
+  await page.getByLabel("Lamball copy 1 ATK IV").fill("70");
+  await page.getByLabel("Lamball copy 1 DEF IV").fill("60");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).nth(1).click();
+  await page.getByRole("button", { name: "+ IVs" }).click();
+  await page.getByLabel("Chikipi copy 1 HP IV").fill("50");
+  await page.getByLabel("Chikipi copy 1 ATK IV").fill("90");
+  await page.getByLabel("Chikipi copy 1 DEF IV").fill("40");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByText("can inherit IVs up to HP 80 · ATK 90 · DEF 60").waitFor();
+  await page.getByText("40% per egg", { exact: false }).waitFor();
+  console.log("ok: measured IVs surface the child's per-stat ceiling");
 
   // Special Cakes on: every pairing says which cake to bake. This final
   // pool (2 wanted + 1 junk = 3) fits the forced pick, so it becomes a

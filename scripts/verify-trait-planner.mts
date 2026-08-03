@@ -92,10 +92,16 @@ interface Avoid {
   specialCake?: boolean;
 }
 
-const copy = (id: string, gender: Gender, passives: string[] | null): OwnedCopy => ({
+const copy = (
+  id: string,
+  gender: Gender,
+  passives: string[] | null,
+  iv?: { h?: number; a?: number; d?: number }
+): OwnedCopy => ({
   id,
   gender,
   passives,
+  ...(iv ? { iv } : {}),
 });
 
 /** Multisets equal, order-free (nulls compare as a sentinel). */
@@ -151,6 +157,7 @@ function validatePlan(
     id: string;
     eff: number;
     cat: boolean;
+    ivSum: number;
     junk: (string | null)[];
   }
   const best = new Map<string, Pick>(); // `${species}:${M|F}` -> cheapest partner copy
@@ -166,10 +173,11 @@ function validatePlan(
         ? c.passives!.filter((p) => !traitSet.has(p))
         : Array<null>(ASSUMED_PASSIVES).fill(null);
       const eff = junk.length;
+      const ivSum = (c.iv?.h ?? 0) + (c.iv?.a ?? 0) + (c.iv?.d ?? 0);
       const key = `${s}:${c.gender}`;
       const cur = best.get(key);
-      if (!cur || eff < cur.eff || (eff === cur.eff && cat && !cur.cat))
-        best.set(key, { id: c.id, eff, cat, junk });
+      if (!cur || eff < cur.eff || (eff === cur.eff && (cat !== cur.cat ? cat : ivSum > cur.ivSum)))
+        best.set(key, { id: c.id, eff, cat, ivSum, junk });
     }
   }
 
@@ -549,6 +557,41 @@ const teaChild = childOf(lamball, "MALE", chikipi, "FEMALE")!;
 }
 
 {
+  // IVs break ties between equally junky copies (1.9): same junk load, the
+  // higher-IV copy is the one the plan names; junk still trumps IVs outright
+  const copies: Copies = new Map([
+    [lamball, [copy("a", "MALE", ["#1"])]],
+    [
+      chikipi,
+      [
+        copy("low", "FEMALE", ["Brave"], { h: 10, a: 10, d: 10 }),
+        copy("high", "FEMALE", ["Coward"], { h: 90, a: 80 }),
+        copy("noiv", "FEMALE", ["Slacker"]),
+      ],
+    ],
+  ]);
+  const r = planTraits(["#1"], teaChild, copies);
+  if (validatePlan("iv tiebreak", r, ["#1"], teaChild, copies) && r.kind === "plan") {
+    const st = r.steps[r.steps.length - 1];
+    const partner = st.a.kind === "partner" ? st.a : st.b;
+    check("equal junk: highest IV total wins", partner.copyId === "high", `used ${partner.copyId}`);
+  }
+
+  // a cleaner copy without IVs still beats a junkier copy with perfect IVs
+  const withClean = new Map(copies);
+  withClean.set(chikipi, [
+    copy("junky", "FEMALE", ["Coward", "Clumsy"], { h: 100, a: 100, d: 100 }),
+    copy("clean", "FEMALE", []),
+  ]);
+  const r2 = planTraits(["#1"], teaChild, withClean);
+  if (validatePlan("junk trumps ivs", r2, ["#1"], teaChild, withClean) && r2.kind === "plan") {
+    const st = r2.steps[r2.steps.length - 1];
+    const partner = st.a.kind === "partner" ? st.a : st.b;
+    check("fewer junk beats better IVs", partner.copyId === "clean", `used ${partner.copyId}`);
+  }
+}
+
+{
   // same-gender carriers, empty box: no female anywhere, nothing can breed
   const copies: Copies = new Map([
     [lamball, [copy("a", "MALE", ["#1"])]],
@@ -726,8 +769,10 @@ for (let round = 0; round < ROUNDS; round++) {
     const nCopies = 1 + Math.floor(rnd() * 3);
     for (let c = 0; c < nCopies; c++) {
       const gender: Gender = rnd() < 0.5 ? "MALE" : "FEMALE";
+      // measured IVs on some copies, so the tiebreak runs under fuzz too
+      const iv = rnd() < 0.3 ? { h: Math.floor(rnd() * 101), a: Math.floor(rnd() * 101) } : undefined;
       if (rnd() < 0.25) {
-        list.push(copy(`u${copySeq++}`, gender, null));
+        list.push(copy(`u${copySeq++}`, gender, null, iv));
         continue;
       }
       const passives: string[] = [];
@@ -737,7 +782,7 @@ for (let round = 0; round < ROUNDS; round++) {
         const p = pool[Math.floor(rnd() * pool.length)];
         if (!passives.includes(p)) passives.push(p);
       }
-      list.push(copy(`k${copySeq++}`, gender, passives));
+      list.push(copy(`k${copySeq++}`, gender, passives, iv));
     }
     copies.set(s, list);
   }

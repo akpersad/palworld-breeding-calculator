@@ -43,7 +43,12 @@ pass `npx tsx scripts/verify-crafting.mts`.
 
 The bottom nav is user-configurable (Settings tab): `src/lib/settings.ts`
 syncs a per-account record via `/api/settings` (`hatchery:settings:*`,
-covered by the same server-store dev guard as the box).
+covered by the same server-store dev guard as the box). Settings also carry
+`eggHours`, the world incubation setting behind every time estimate
+(`src/lib/hatch.ts`: egg size from rarity, name stem from the primary
+element shipped in `pals.json`). Pinned plan checklists follow the same
+pattern via `/api/pins` (`hatchery:pins:*`, `src/lib/pins.ts` +
+`src/lib/pins-shared.ts`), rendered by `PlanScreen`.
 
 The Traits tab has its own planner, `src/lib/trait-planner.ts` (design notes
 in its header; inheritance constants sourced from PalCalc). It plans from the

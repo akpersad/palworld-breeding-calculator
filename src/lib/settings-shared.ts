@@ -25,15 +25,25 @@ export const DEFAULT_TABS: readonly TabId[] = [
   "pals",
 ];
 
+/** The in-game world setting "Time (h) to Incubate Massive Egg" (0.1-240). */
+export const DEFAULT_EGG_HOURS = 72;
+const MIN_EGG_HOURS = 0.1;
+const MAX_EGG_HOURS = 240;
+
 export interface SettingsData {
   /** all tab ids in display order; the first NAV_SLOTS are shown */
   tabs: TabId[];
+  /** the world's Huge-egg incubation hours, for expected-time estimates */
+  eggHours: number;
 }
 
 /** Settings plus a last-write-wins timestamp, as stored on the server. */
 export type SettingsRecord = { data: SettingsData; updatedAt: number };
 
-export const DEFAULT_SETTINGS: SettingsData = { tabs: [...DEFAULT_TABS] };
+export const DEFAULT_SETTINGS: SettingsData = {
+  tabs: [...DEFAULT_TABS],
+  eggHours: DEFAULT_EGG_HOURS,
+};
 
 /** Normalize untrusted JSON: keep known ids in the stored order, then append
  * anything missing (e.g. tabs added after the record was written). */
@@ -48,5 +58,10 @@ export function sanitizeSettings(input: unknown): SettingsData {
     }
   }
   for (const t of DEFAULT_TABS) if (!tabs.includes(t)) tabs.push(t);
-  return { tabs };
+  const rawHours = (input as { eggHours?: unknown })?.eggHours;
+  const eggHours =
+    typeof rawHours === "number" && Number.isFinite(rawHours)
+      ? Math.min(MAX_EGG_HOURS, Math.max(MIN_EGG_HOURS, rawHours))
+      : DEFAULT_EGG_HOURS;
+  return { tabs, eggHours };
 }

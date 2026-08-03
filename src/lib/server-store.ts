@@ -19,6 +19,8 @@ export const userKey = (username: string) => `hatchery:user:${username}`;
 export const boxKey = (username: string) => `hatchery:box:${username}:default`;
 /** App settings record (tab layout etc.): `hatchery:settings:<username>`. */
 export const settingsKey = (username: string) => `hatchery:settings:${username}`;
+/** Pinned plans with checklist progress: `hatchery:pins:<username>`. */
+export const pinsKey = (username: string) => `hatchery:pins:${username}`;
 
 export type UserRecord = { passwordHash: string; createdAt: number };
 

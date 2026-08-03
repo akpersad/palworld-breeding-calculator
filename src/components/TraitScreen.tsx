@@ -5,8 +5,11 @@ import { track } from "@/lib/analytics";
 import { byInternal, PALS, type Gender, type Pal } from "@/lib/data";
 import { addCopy, getBox, setCopies, toCopiesMap, useBox } from "@/lib/box";
 import type { BoxCopy } from "@/lib/box-shared";
+import { fmtDuration, stepMinutes } from "@/lib/hatch";
+import { useSettings } from "@/lib/settings";
 import { M, F, type PlanStep } from "@/lib/planner";
 import {
+  IV_STAT_INHERIT,
   planTraits,
   type PlanOptions,
   type TraitParent,
@@ -77,6 +80,7 @@ export function TraitScreen() {
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const box = useBox();
+  const { eggHours } = useSettings();
   const copiesMap = useMemo(() => toCopiesMap(box), [box]);
   const plannerAvoid = useMemo(
     () => toPlannerAvoid(avoidSpecies, avoidCopies),
@@ -133,6 +137,29 @@ export function TraitScreen() {
       ),
     [desired, box]
   );
+
+  // Best inheritable child IVs per pairing: max of the parents per stat, shown
+  // only when both parents are box copies with that stat measured (a bred or
+  // unmeasured parent could be anything, so no ceiling exists).
+  const ivUpTo = (step: TraitStep): { label: string; v: number }[] | null => {
+    const ivOf = (p: TraitParent) =>
+      p.copyId !== undefined
+        ? box[PALS[p.species].internal]?.find((c) => c.id === p.copyId)?.iv
+        : undefined;
+    const a = ivOf(step.a);
+    const b = ivOf(step.b);
+    if (!a || !b) return null;
+    const out: { label: string; v: number }[] = [];
+    for (const { key, label } of [
+      { key: "h", label: "HP" },
+      { key: "a", label: "ATK" },
+      { key: "d", label: "DEF" },
+    ] as const) {
+      if (a[key] !== undefined && b[key] !== undefined)
+        out.push({ label, v: Math.max(a[key], b[key]) });
+    }
+    return out.length > 0 ? out : null;
+  };
 
   // copies the current plan actually breeds from, to flag logged hatches
   // whose extra passives priced them out
@@ -474,6 +501,8 @@ export function TraitScreen() {
                 targetIdx={target.idx}
                 traitKeys={result.traitKeys}
                 showCake={specialCake}
+                eggHours={eggHours}
+                ivUpTo={ivUpTo(st)}
                 onHatched={() => openHatch(st, result.traitKeys)}
                 onEditPal={(species) => setEditPal(PALS[species])}
               />
@@ -494,7 +523,8 @@ export function TraitScreen() {
               After each hatch, tap &ldquo;Hatched it&rdquo; on that pairing and log what you
               got, extra passives and all. Close enough still moves the plan forward: it joins
               your box and the rest of the plan recalculates from your real pal. The egg total
-              also allows for re-hatching when a pairing needs a specific gender.
+              also allows for re-hatching when a pairing needs a specific gender, and time
+              estimates follow your world&apos;s incubation setting (Settings tab).
             </p>
             {specialCake && (
               <p>
@@ -502,6 +532,14 @@ export function TraitScreen() {
                 odds more than double the plain odds. One Vegetable Cake hatches 2 eggs, so
                 those lines show the cake count, rounded up to whole cakes; Special Cakes
                 are one egg each.
+              </p>
+            )}
+            {result.steps.some((st) => ivUpTo(st) !== null) && (
+              <p>
+                IV ceilings take the better parent, per stat. Each stat has about a{" "}
+                {Math.round(IV_STAT_INHERIT * 100)}% chance to come from a parent (either one
+                equally) and rerolls fresh otherwise, so a high-IV parent is a chance, not a
+                promise. Enter IVs on any copy from its edit sheet.
               </p>
             )}
           </div>
@@ -731,6 +769,8 @@ function TraitStepCard({
   targetIdx,
   traitKeys,
   showCake,
+  eggHours,
+  ivUpTo,
   onHatched,
   onEditPal,
 }: {
@@ -740,6 +780,10 @@ function TraitStepCard({
   traitKeys: string[];
   /** cake choice is live: say on every pairing which cake to bake */
   showCake: boolean;
+  /** the world's incubation setting, for the per-pairing time estimate */
+  eggHours: number;
+  /** best inheritable child IVs, when both parents' are measured */
+  ivUpTo: { label: string; v: number }[] | null;
   onHatched: () => void;
   onEditPal: (species: number) => void;
 }) {
@@ -804,9 +848,15 @@ function TraitStepCard({
               {showCake &&
                 step.cake === "vegetable" &&
                 ` (${Math.ceil(step.eggs / 2)} ${Math.ceil(step.eggs / 2) === 1 ? "cake" : "cakes"})`}
+              {` · ${fmtDuration(stepMinutes(step.eggs, child, eggHours))}`}
               {step.junk > 0 && ` · ${step.junk} unwanted in the pool`}
             </span>
           </span>
+          {ivUpTo && (
+            <span className="tnum text-xs text-ink-muted">
+              can inherit IVs up to {ivUpTo.map((s) => `${s.label} ${s.v}`).join(" · ")}
+            </span>
+          )}
         </span>
         <span className="ml-auto shrink-0 flex items-center gap-1.5">
           {step.child === targetIdx && step.final && (

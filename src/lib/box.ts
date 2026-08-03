@@ -352,6 +352,7 @@ export function toCopiesMap(data: BoxData): Map<number, OwnedCopy[]> {
         id: c.id,
         gender: c.g === "m" ? "MALE" : "FEMALE",
         passives: c.p,
+        ...(c.iv ? { iv: c.iv } : {}),
       }))
     );
   }

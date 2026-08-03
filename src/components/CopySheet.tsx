@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { track } from "@/lib/analytics";
 import type { Gender, Pal } from "@/lib/data";
 import { getBox, setCopies } from "@/lib/box";
-import type { BoxCopy } from "@/lib/box-shared";
+import type { BoxCopy, BoxIv } from "@/lib/box-shared";
 import passivesRaw from "@/data/passives.json";
 import { PalIcon, PalName, SearchInput } from "./ui";
 
@@ -16,6 +16,53 @@ interface Passive {
 const PASSIVES = (passivesRaw as { passives: Passive[] }).passives;
 
 export const isUnnamedKey = (name: string) => name.startsWith("#");
+
+const IV_FIELDS: { key: keyof BoxIv; label: string }[] = [
+  { key: "h", label: "HP" },
+  { key: "a", label: "ATK" },
+  { key: "d", label: "DEF" },
+];
+
+/** Three small 0-100 inputs for a copy's measured IVs; blank = unknown. */
+export function IvInputs({
+  iv,
+  name,
+  onChange,
+}: {
+  iv: BoxIv | undefined;
+  /** accessible prefix, e.g. "Lamball copy 1" */
+  name: string;
+  onChange: (iv: BoxIv | undefined) => void;
+}) {
+  const set = (key: keyof BoxIv, raw: string) => {
+    const next: BoxIv = { ...iv };
+    const n = Math.round(Number(raw));
+    if (raw.trim() === "" || !Number.isFinite(n)) delete next[key];
+    else next[key] = Math.min(100, Math.max(0, n));
+    onChange(Object.keys(next).length > 0 ? next : undefined);
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-xs font-semibold text-ink-muted">IVs</span>
+      {IV_FIELDS.map(({ key, label }) => (
+        <label key={key} className="flex items-center gap-1 text-xs text-ink-muted">
+          {label}
+          <input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={100}
+            placeholder="?"
+            value={iv?.[key] ?? ""}
+            onChange={(e) => set(key, e.target.value)}
+            aria-label={`${name} ${label} IV`}
+            className="tnum w-13 h-8 px-1 text-center font-semibold bg-bg border border-line rounded-lg [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+          />
+        </label>
+      ))}
+    </div>
+  );
+}
 export const traitLabel = (k: string | null) =>
   k === null ? "unknown passive" : isUnnamedKey(k) ? `trait ${k.slice(1)}` : k;
 
@@ -269,13 +316,21 @@ export function CopySheet({
   const ref = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState<BoxCopy[]>([]);
   const [pickFor, setPickFor] = useState<number | null>(null);
+  const [ivOpen, setIvOpen] = useState<ReadonlySet<string>>(new Set());
   const open = pal !== null;
 
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.open) {
-      setDraft((getBox()[pal!.internal] ?? []).map((c) => ({ ...c, p: c.p ? [...c.p] : null })));
+      setDraft(
+        (getBox()[pal!.internal] ?? []).map((c) => ({
+          ...c,
+          p: c.p ? [...c.p] : null,
+          ...(c.iv ? { iv: { ...c.iv } } : {}),
+        }))
+      );
+      setIvOpen(new Set());
       dialog.showModal();
     } else if (!open && dialog.open) {
       dialog.close();
@@ -389,6 +444,27 @@ export function CopySheet({
                       <span className="text-xs text-ink-muted">No passives: a clean pal.</span>
                     )}
                   </>
+                )}
+                {c.iv || ivOpen.has(c.id) ? (
+                  <IvInputs
+                    iv={c.iv}
+                    name={`${pal.name} copy ${i + 1}`}
+                    onChange={(iv) =>
+                      patch(i, (v) => {
+                        const next = { ...v };
+                        if (iv) next.iv = iv;
+                        else delete next.iv;
+                        return next;
+                      })
+                    }
+                  />
+                ) : (
+                  <button
+                    onClick={() => setIvOpen(new Set(ivOpen).add(c.id))}
+                    className="pressable self-start text-xs font-semibold text-ink-muted border border-dashed border-line rounded-full px-2.5 py-1"
+                  >
+                    + IVs
+                  </button>
                 )}
               </div>
             ))}

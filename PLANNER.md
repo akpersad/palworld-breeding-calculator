@@ -24,7 +24,10 @@ reverse-engineer the design from the code.
 - `src/lib/plan-cache.ts` — localStorage memory of the best plan shown, per
   `mode:targetInternalName`. This is what guarantees monotonicity (see below).
 - `src/components/PlanScreen.tsx` — only consumer: route picker (steps /
-  generations / rarity), `planFor` + `reconcilePlan`.
+  generations / rarity), `planFor` + `reconcilePlan`. Also renders pinned
+  plans (`src/lib/pins.ts`, ROADMAP 5.1): frozen step snapshots re-validated
+  each render through `reviveSteps` and priced with `planEggs`, so those two
+  are load-bearing for the checklist too.
 - `src/lib/data.ts` / `src/data/pals.json` — `childOf`, `parentsOf`, rarity
   (1-10, 20 = legendary). Rebuilt by `npm run data` from the PalCalc dump in
   `data/db.json`. Katress×Wixen are the only gendered-exception pairs.
