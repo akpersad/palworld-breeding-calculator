@@ -18,6 +18,11 @@ export interface Pal {
   egg: string;
   /** cosmetic duplicate (Gumoss Special): selectable as owned, hidden from results */
   dup?: boolean;
+  /**
+   * excluded from breeding entirely (the game flags it IgnoreCombi): never a
+   * parent, never a child, but still in the roster/dex with a dossier page
+   */
+  nobreed?: boolean;
 }
 
 interface GenderedException {
@@ -50,9 +55,13 @@ function decodeMatrix(b64: string): Uint16Array {
   return new Uint16Array(bytes.buffer);
 }
 
-/** upper-triangular symmetric child matrix; 0xFFFF marks the gendered-exception pair */
+/**
+ * upper-triangular symmetric child matrix; 0xFFFF marks the gendered-exception
+ * pair, 0xFFFE a breeding-excluded pair (one parent has `nobreed`)
+ */
 const TRI = decodeMatrix(raw.matrix);
 const SENTINEL = 0xffff;
+const NOBREED = 0xfffe;
 
 const triIdx = (i: number, j: number) =>
   i <= j ? (j * (j + 1)) / 2 + i : (i * (i + 1)) / 2 + j;
@@ -70,6 +79,7 @@ export interface BreedResult {
  */
 export function childrenOf(a: number, b: number): BreedResult[] {
   const v = TRI[triIdx(a, b)];
+  if (v === NOBREED) return [];
   if (v !== SENTINEL) return [{ child: v }];
   return EXCEPTIONS.filter(
     (e) => (e.a === a && e.b === b) || (e.a === b && e.b === a)
@@ -86,6 +96,7 @@ export function childrenOf(a: number, b: number): BreedResult[] {
 export function childOf(a: number, aG: Gender, b: number, bG: Gender): number | null {
   if (aG === bG) return null;
   const v = TRI[triIdx(a, b)];
+  if (v === NOBREED) return null;
   if (v !== SENTINEL) return v;
   for (const e of EXCEPTIONS) {
     if (e.a === a && e.aGender === aG && e.b === b && e.bGender === bG) return e.child;
@@ -109,7 +120,7 @@ export function parentsOf(target: number): ParentPair[] {
     for (let j = 0; j < N; j++) {
       for (let i = 0; i <= j; i++) {
         const v = TRI[triIdx(i, j)];
-        if (v === SENTINEL) continue;
+        if (v === SENTINEL || v === NOBREED) continue;
         let list = reverseIndex.get(v);
         if (!list) reverseIndex.set(v, (list = []));
         list.push({ a: i, b: j });
