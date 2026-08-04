@@ -10,8 +10,6 @@ export interface Recipe {
   work: number;
   /** material item code -> count per batch, in-game order */
   materials: Record<string, number>;
-  /** stations that can craft it */
-  stations: string[];
   /** tech tree unlock level, null when not in the tech tree */
   level: number | null;
 }
@@ -40,7 +38,7 @@ interface RawItem {
   n: string;
   i?: string;
   r?: number;
-  rec?: { y: number; w: number; m: Record<string, number>; s?: string[]; l?: number };
+  rec?: { y: number; w: number; m: Record<string, number>; l?: number };
 }
 interface RawStructure {
   n: string;
@@ -63,7 +61,6 @@ export const ITEMS = new Map<string, ItemDef>(
             yield: v.rec.y,
             work: v.rec.w,
             materials: v.rec.m,
-            stations: v.rec.s ?? [],
             level: v.rec.l ?? null,
           }
         : null,
