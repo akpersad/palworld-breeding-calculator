@@ -27,7 +27,14 @@ reverse-engineer the design from the code.
   generations / rarity), `planFor` + `reconcilePlan`. Also renders pinned
   plans (`src/lib/pins.ts`, ROADMAP 5.1): frozen step snapshots re-validated
   each render through `reviveSteps` and priced with `planEggs`, so those two
-  are load-bearing for the checklist too.
+  are load-bearing for the checklist too. Set-aside pals (ROADMAP 1.3,
+  `hatchery.planavoid.v1`) are dropped from the owned map before `planFor`,
+  and while any are set aside `reconcilePlan` is BYPASSED both ways: a
+  cached plan could route through a set-aside pal, and a deliberately
+  handicapped plan must not overwrite the cache's best-ever memory (the
+  monotonicity guarantee, invariant 5, covers the full-box plan only).
+  "Other routes" re-plans up to three times, each round setting the shown
+  chain's first-step starters aside; no planner or cache code involved.
 - `src/lib/data.ts` / `src/data/pals.json` — `childOf`, `parentsOf`, rarity
   (1-10, 20 = legendary). Rebuilt by `npm run data` from the PalCalc dump in
   `data/db.json`. Katress×Wixen are the only gendered-exception pairs.

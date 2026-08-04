@@ -14,7 +14,11 @@ every suggestion is gender-aware, because a pair of males breeds nothing.
   says which gender to keep, the expected eggs at that pairing (real per-species gender
   odds, re-hatches included), the egg it hatches from (element + size), and an expected
   time (5 min per egg at the farm plus incubation from your world setting); the plan's
-  totals sit up top, and equally short routes are broken toward the cheaper hatch. A shown
+  totals sit up top, and equally short routes are broken toward the cheaper hatch. "Other
+  routes" offers up to three alternative chains that start from different pals of yours,
+  and lets you set any box pal the chain uses aside ("my only Anubis is my ride"): set-aside
+  pals drop out of the planner's availability entirely, persist on the device
+  (`hatchery.planavoid.v1`), and come back in one tap. A shown
   plan can be pinned: pinned plans are frozen checklists (one per target and mode) that
   live under the planner, with per-step check-off, one-tap "add the child to your box" in
   the gender the step needs, and progress synced to the account (`/api/pins`, same
@@ -119,7 +123,8 @@ autocapture, the explicit signals: `tab_viewed`, `plan_viewed`, `trait_plan_view
 `trait_hatch_logged`, `trait_alts_viewed`, `trait_alt_picked`, `trait_cake_toggled`,
 `trait_reset`, `box_copies_saved`, `item_target_picked`, `settings_tabs_changed`,
 `settings_egg_hours_changed`, `plan_pinned`, `plan_unpinned`, `plan_step_toggled`,
-`plan_child_added`.
+`plan_child_added`, `plan_alts_viewed`, `plan_alt_picked`, `plan_pal_set_aside`,
+`plan_asides_cleared`.
 Traffic proxies through `/ingest` (rewrites in `next.config.ts`) so content blockers keep it;
 `/ingest` is exempt from the auth gate in `src/proxy.ts`, and must stay that way or the login
 page's own pageviews bounce to /login. Wrappers live in `src/lib/analytics.ts`, boot in
@@ -132,7 +137,7 @@ webdriver/headless browsers, so Playwright runs must mask `navigator.webdriver` 
 ```bash
 npm run dev      # local, no login gate, in-memory store
 npm run build    # production build
-npm run e2e      # auth + sync smoke: signup, toggle, sign out, second account, items plan, settings sync, pinned plan checklist
+npm run e2e      # auth + sync smoke: signup, toggle, sign out, second account, items plan, settings sync, pinned plan checklist, plan other-routes
 npm run e2e:traits  # Traits tab drive: staged copy entry, junk odds, IV ceilings, alternatives, hatch logging, reset
 vercel           # or push to a git repo linked to Vercel
 ```

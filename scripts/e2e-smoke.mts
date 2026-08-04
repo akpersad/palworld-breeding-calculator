@@ -8,8 +8,10 @@
  * Covers: gate redirect, invite-code signup, box toggle syncing to the
  * server, a fresh browser state pulling it back, sign out, wrong password,
  * wrong invite, sign back in, a second account getting an empty box, the
- * Items and Settings tabs, and the Plan tab's pinned checklist (pin, check
- * a step, one-tap add-to-box, progress syncing to the account).
+ * Items and Settings tabs, the Plan tab's pinned checklist (pin, check
+ * a step, one-tap add-to-box, progress syncing to the account), and the
+ * Plan tab's Other-routes sheet (alternative chains, setting a pal aside,
+ * set-asides persisting across a reload, bringing them back).
  */
 import { spawn } from "node:child_process";
 import { chromium, type Locator, type Page } from "playwright";
@@ -229,6 +231,54 @@ try {
   await nav.getByText("Plan").click();
   await page.getByText("1 of 1 steps done", { exact: false }).waitFor();
   console.log("ok: pinned plan progress syncs to the account");
+
+  // 13. Other routes (1.3): Mau breeds from two disjoint pairs of this box
+  // (Lamball ♂ × Lifmunk ♀ and Foxparks ♂ × Chikipi ♀), so whichever chain
+  // the planner shows, one alternative exists behind the sheet.
+  await openBoxTab(page);
+  await search.fill("Lifmunk");
+  await page.getByRole("button", { name: "Female Lifmunk" }).first().click();
+  await search.fill("Foxparks");
+  await page.getByRole("button", { name: "Male Foxparks" }).first().click();
+  await nav.getByText("Plan").click();
+  await page.getByRole("button", { name: /Which pal do you want/ }).click();
+  await page.getByRole("searchbox", { name: "Search pals" }).last().fill("Mau");
+  await page.getByRole("button", { name: /^Mau #/ }).last().click();
+  const firstStep = () => page.locator("li").filter({ hasText: "step 1" }).first();
+  await firstStep().waitFor();
+  const stepBefore = await firstStep().innerText();
+  await page.getByRole("button", { name: "Other routes" }).click();
+  let sheet = page.locator("dialog[open]").last();
+  await sheet.getByText("Each option starts the chain", { exact: false }).waitFor();
+  await sheet.locator("ol").first().getByRole("button").first().click();
+  await page.getByText("Set aside from your box:", { exact: false }).waitFor();
+  if ((await firstStep().innerText()) === stepBefore) {
+    fail("picking an alternative route did not change the plan");
+  }
+  console.log("ok: alternative route swaps the chain and sets the starters aside");
+
+  // Set-asides persist on the device: still active after a reload.
+  await page.reload();
+  await page.waitForTimeout(1500); // let hydration land so the nav click sticks
+  await nav.getByText("Plan").click();
+  await page.getByRole("button", { name: /Which pal do you want/ }).click();
+  await page.getByRole("searchbox", { name: "Search pals" }).last().fill("Mau");
+  await page.getByRole("button", { name: /^Mau #/ }).last().click();
+  await page.getByText("Set aside from your box:", { exact: false }).waitFor();
+  console.log("ok: set-aside pals persist across a reload");
+
+  // "Use them again" clears the set-asides and the note.
+  await page.getByRole("button", { name: "Use them again" }).click();
+  await page.getByText("Set aside from your box:", { exact: false }).waitFor({ state: "detached" });
+  console.log("ok: set-aside pals come back in one tap");
+
+  // Direct exclusion: set one of the chain's own box pals aside from the sheet.
+  await page.getByRole("button", { name: "Other routes" }).click();
+  sheet = page.locator("dialog[open]").last();
+  await sheet.getByRole("button", { name: /Set aside$/ }).first().click();
+  await page.getByText("Set aside from your box:", { exact: false }).waitFor();
+  await page.getByRole("button", { name: "Use them again" }).click();
+  console.log("ok: a box pal can be set aside straight from the sheet");
 
   await browser.close();
   console.log("\nsmoke passed");
