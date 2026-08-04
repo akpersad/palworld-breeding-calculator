@@ -137,6 +137,23 @@ and re-plan. Exclusion is cheap: drop the pal from the availability seed.
 alternatives by re-planning with avoid-lists over box species/copies, and a
 picked route persists in the session (undoable). Still open for the Plan tab.
 
+**Shipped for the Plan tab (2026-08-04):** parity with Traits, same recipe.
+"Other routes" on the plan header re-plans up to three alternatives by
+setting the shown chain's first-step starters aside each round, and the same
+sheet lists every box pal the chain breeds from with a one-tap "Set aside" —
+the exclusion the sketch wanted ("my only Anubis is my ride"). Exclusion is
+exactly the cheap version: set-aside pals drop out of the availability seed
+(chains may still produce the species as an intermediate, which never
+touches the owned pal). Set-asides persist per device
+(`hatchery.planavoid.v1`), are surfaced under the plan header with a
+"Use them again" reset, and also offered from the no-chain card. While any
+are active the plan cache is bypassed both ways (a revived plan could route
+through a set-aside pal, and a handicapped plan must not overwrite the
+best-ever memory), so invariant 5 still holds for the full-box plan. No
+planner or cache code changed; covered by a new smoke section (two disjoint
+pairs to Mau: pick the alternative, persist across reload, set aside from
+the sheet, bring them back). 1.3 done.
+
 ### 1.4 "What can I hatch right now?"
 **Value: medium-high / Effort: small-medium**
 
@@ -602,34 +619,24 @@ moot — revisit only if the group asks), and anything social/public.
 
 ## 7. Suggested sequencing
 
-User-decided order (2026-07-31):
+The 2026-07-31 user-ordered queue shipped through row 7 (see history below).
+On 2026-08-04 the user pulled 1.3 forward (shipped same day) and moved
+everything else to a single unordered backlog: nothing is queued next until
+something gets pulled.
 
-| Order | Item | Notes |
-|---|---|---|
-| 1 | 3.4 CI on GitHub Actions | Safety net first; everything after gets cheaper |
-| 2 | 4.3 1.0 data audit | Confirms the data 1.7/1.9 build on |
-| 3 | 1.7 Cake-aware odds | All four cakes as plan inputs; Special Cake mode |
-| 4 | 1.2 Cost-aware planning | Plan tab prices routes in expected eggs |
-| 5 | 1.9 IV planner | Per-copy IV entry, child-IV display, route tiebreaker |
-| 6 | 5.1 Plan checklist | Synced progress + one-tap add-child-to-box |
-| 7 | 1.8 Expected-time pricing (+5.4) | Eggs → hours; egg type/hatch annotations ride along |
-| 8 | 6.4 Breeding-ops costing | Expected eggs → cakes → material shopping list |
-| 9 | 6.3 Boss counters | Type chart + "which of my pals counter this boss" |
-| 10 | 1.3 Alternate plans (Plan tab) | Top-k routes + pal exclusions, parity with Traits |
-| 11 | 1.4 "What can I hatch right now?" | One-step browse from the current box |
-| 12 | 6.1 Condensation planner | Deprioritized: post-funnel grind is a known quantity |
-| 13 | 6.2 Box-aware base crew | Parked until wanted |
-| 14 | 2.3 Save-file import | Biggest effort; last deliberately |
-
-Back-bench, unordered (pull forward if wanted): 3.1 sync status, 2.2
+Backlog, unordered (pull forward when wanted): 6.4 breeding-ops costing,
+6.3 boss counters, 1.4 "what can I hatch right now?", 6.1 condensation
+planner, 6.2 box-aware base crew, 2.3 save-file import, 4.1 patch update
+workflow, 4.2 icon/data integrity check in CI, 3.1 sync status, 2.2
 multiple boxes, 5.3 picker filters, 2.4 box undo, 5.5 full offline icons,
 5.6 manifest shortcuts, 3.2 sync merge, 3.3 passkey login, 1.5 Paldeck
 completion, 1.10 mutation notes, 1.6 multi-target planning.
 
-Shipped rows kept for history: 2.1 box model v2 (2026-07-29), 1.1 passive
-planning v1/v1.1/v2 (2026-07-26 → 2026-07-29). Table rows 1-4 shipped
-2026-07-31; rows 5-7 (1.9 IVs, 5.1 plan checklist, 1.8+5.4 expected time)
-shipped 2026-08-03. Next up: row 8.
+Shipped, kept for history: 2.1 box model v2 (2026-07-29); 1.1 passive
+planning v1/v1.1/v2 (2026-07-26 → 2026-07-29); queue rows 1-4 (3.4 CI,
+4.3 data audit, 1.7 cake odds, 1.2 egg pricing) 2026-07-31; rows 5-7
+(1.9 IVs, 5.1 plan checklist, 1.8+5.4 expected time) 2026-08-03; 1.3
+alternate plans + exclusions on the Plan tab 2026-08-04.
 
 Items deliberately not listed: monetization, social features.
 Personal tool; the locked decisions still stand except where noted (sync
