@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { track } from "@/lib/analytics";
 import { useSettings, setEggHours, setTabOrder } from "@/lib/settings";
-import { DEFAULT_EGG_HOURS, DEFAULT_TABS, NAV_SLOTS, type TabId } from "@/lib/settings-shared";
+import { DEFAULT_TABS, NAV_SLOTS, type TabId } from "@/lib/settings-shared";
 import { TAB_META } from "./tab-meta";
 
 /**
@@ -159,9 +159,10 @@ export function SettingsScreen({ openTab }: { openTab: (tab: TabId) => void }) {
           />
         </div>
         <p className="text-sm text-ink-muted mt-2">
-          The game&apos;s default is {DEFAULT_EGG_HOURS}; 0 means eggs hatch instantly. Large Eggs
-          take half of it, regular eggs a twelfth. Estimates assume the incubator is kept
-          comfortable, which doubles the speed.
+          Match your world settings. Difficulty presets: Casual 0.5, Normal 1, Hard 2. Dedicated
+          servers often use custom values; 0 means eggs hatch instantly. Large Eggs take half of
+          it, regular eggs a twelfth. Estimates assume the incubator is kept comfortable, which
+          doubles the speed.
         </p>
       </section>
     </div>
