@@ -39,6 +39,13 @@ const EGG_STEMS = {
 
 const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
+// Pals the game itself bars from breeding (IgnoreCombi=1 in Pal/DT_PalMonsterParameter).
+// PalCalc's generator ignores that flag, so data/breeding.json wrongly lists them as
+// parents. Data audit 2026-08-04: rather than risk incorrect children, these pals are
+// fully excluded from breeding (never a parent, never a child) while keeping their
+// roster/dex/dossier presence. paldb.cc's live engine excludes them the same way.
+const NO_BREED = new Set(["KingWhale"]); // Panthalus, CombiRank 20, dex #203
+
 // Sort: numbered paldex first (base before variants), Terraria pals (dex >= 10000) last.
 const pals = [...db.Pals].sort((a, b) => {
   const da = a.Id.PalDexNo, dbn = b.Id.PalDexNo;
@@ -64,8 +71,10 @@ for (const [dex, group] of byDex) {
 const indexOf = new Map(pals.map((p, i) => [p.InternalName, i]));
 const N = pals.length;
 
-// Symmetric child matrix, upper triangle (i <= j), Uint16. 0xFFFF = gendered exception.
+// Symmetric child matrix, upper triangle (i <= j), Uint16. 0xFFFF = gendered exception,
+// 0xFFFE = breeding-excluded pair (a NO_BREED parent, see above).
 const SENTINEL = 0xffff;
+const NOBREED = 0xfffe;
 const tri = new Uint16Array((N * (N + 1)) / 2);
 tri.fill(SENTINEL);
 const triIdx = (i, j) => (i <= j ? (j * (j + 1)) / 2 + i : (i * (i + 1)) / 2 + j);
@@ -88,6 +97,91 @@ for (const e of breeding.Breeding) {
   tri[triIdx(a, b)] = c;
   filled++;
 }
+
+// --- NO_BREED post-processing ----------------------------------------------
+// The audit-verified rank model: child = eligible pal whose CombiRank is nearest
+// floor((r1+r2+1)/2), ties broken by higher CombiDuplicatePriority (PalCalc field
+// names: BreedingPower / BreedingPowerPriority). The eligible-children set is
+// derived empirically: distinct children of non-self wildcard cells, minus the
+// excluded pals (self pairs follow the self rule, unique-combo children never
+// appear outside their overrides).
+const nobreedIdx = new Set(
+  [...NO_BREED].map((n) => {
+    const i = indexOf.get(n);
+    if (i === undefined) throw new Error(`NO_BREED pal ${n} not in roster`);
+    return i;
+  })
+);
+const rankOf = new Map(db.Pals.map((p) => [p.InternalName, p.BreedingPower]));
+const priOf = new Map(db.Pals.map((p) => [p.InternalName, p.BreedingPowerPriority]));
+const eligible = [];
+{
+  const seen = new Set();
+  for (const e of breeding.Breeding) {
+    if (e.Parent1Gender !== "WILDCARD" || e.Parent2Gender !== "WILDCARD") continue;
+    if (e.Parent1InternalName === e.Parent2InternalName) continue;
+    const c = e.ChildInternalName;
+    if (NO_BREED.has(c) || seen.has(c)) continue;
+    seen.add(c);
+    eligible.push({ idx: indexOf.get(c), rank: rankOf.get(c), pri: priOf.get(c) });
+  }
+}
+const nearestEligible = (r1, r2) => {
+  const avg = Math.floor((r1 + r2 + 1) / 2);
+  let best = null;
+  for (const c of eligible) {
+    const d = Math.abs(c.rank - avg);
+    if (!best || d < best.d || (d === best.d && c.pri > best.pri)) best = { ...c, d };
+  }
+  return best.idx;
+};
+
+// (1) Recompute any cell whose child is excluded but whose parents are not.
+// Empirically zero cells today (Panthalus only ever appeared as its own self
+// pair, which the parent blanking below removes); this keeps future data drops
+// honest if the generator ever resolves a rank cell to an excluded pal.
+let recomputed = 0;
+for (let j = 0; j < N; j++) {
+  for (let i = 0; i <= j; i++) {
+    if (nobreedIdx.has(i) || nobreedIdx.has(j)) continue;
+    const v = tri[triIdx(i, j)];
+    if (v === SENTINEL || v === NOBREED || !nobreedIdx.has(v)) continue;
+    tri[triIdx(i, j)] = nearestEligible(
+      rankOf.get(pals[i].InternalName),
+      rankOf.get(pals[j].InternalName)
+    );
+    recomputed++;
+  }
+}
+
+// (2) Excluded pals can never be parents: blank their rows/columns.
+let blanked = 0;
+for (const bi of nobreedIdx) {
+  for (let k = 0; k < N; k++) {
+    if (tri[triIdx(bi, k)] !== NOBREED) {
+      tri[triIdx(bi, k)] = NOBREED;
+      blanked++;
+    }
+  }
+}
+
+// (3) Exclusion invariants + exception count (data audit 2026-08-04).
+for (const e of exceptions) {
+  if (nobreedIdx.has(e.a) || nobreedIdx.has(e.b) || nobreedIdx.has(e.child))
+    throw new Error("gendered exception involves a NO_BREED pal");
+}
+for (let j = 0; j < N; j++) {
+  for (let i = 0; i <= j; i++) {
+    const v = tri[triIdx(i, j)];
+    const excluded = nobreedIdx.has(i) || nobreedIdx.has(j);
+    if (excluded && v !== NOBREED)
+      throw new Error(`NO_BREED pair ${pals[i].Name}+${pals[j].Name} still breeds`);
+    if (!excluded && v !== SENTINEL && v !== NOBREED && nobreedIdx.has(v))
+      throw new Error(`NO_BREED pal is still the child of ${pals[i].Name}+${pals[j].Name}`);
+  }
+}
+if (exceptions.length !== 2)
+  throw new Error(`expected exactly 2 gendered exceptions, got ${exceptions.length}`);
 
 // Every pair must be either filled or covered by a gendered exception.
 const exceptionPairs = new Set(exceptions.map((e) => triIdx(e.a, e.b)));
@@ -129,6 +223,8 @@ const out = {
     })(),
     // cosmetic duplicate of Gumoss; selectable as owned, hidden from results
     dup: p.InternalName === "PlantSlime_Flower" || undefined,
+    // excluded from breeding entirely (IgnoreCombi=1); see NO_BREED above
+    nobreed: NO_BREED.has(p.InternalName) || undefined,
   })),
   matrix: Buffer.from(tri.buffer).toString("base64"),
   exceptions,
@@ -233,5 +329,5 @@ if (new Set(passives.map((s) => s.name)).size !== passives.length)
 fs.writeFileSync(path.join(root, "src/data/passives.json"), JSON.stringify({ passives }));
 
 console.log(
-  `${N} pals, ${filled} pairs, ${exceptions.length} gendered exceptions, matrix ${Math.round(tri.byteLength / 1024)}KB raw, dossier ${Math.round(fs.statSync(path.join(root, "src/data/paldex.json")).size / 1024)}KB`
+  `${N} pals, ${filled} pairs, ${exceptions.length} gendered exceptions, ${NO_BREED.size} breeding-excluded (${recomputed} cells recomputed, ${blanked} blanked), matrix ${Math.round(tri.byteLength / 1024)}KB raw, dossier ${Math.round(fs.statSync(path.join(root, "src/data/paldex.json")).size / 1024)}KB`
 );

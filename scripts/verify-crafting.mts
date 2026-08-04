@@ -28,7 +28,7 @@ type RawItem = {
   n: string;
   i?: string;
   r?: number;
-  rec?: { y: number; w: number; m: Record<string, number>; s?: string[]; l?: number };
+  rec?: { y: number; w: number; m: Record<string, number>; l?: number };
 };
 type RawStructure = { n: string; i?: string; c: string; l?: number; m: Record<string, number> };
 
@@ -41,7 +41,7 @@ const items = new Map<string, ItemDef>(
       icon: v.i ?? null,
       rarity: v.r ?? 0,
       recipe: v.rec
-        ? { yield: v.rec.y, work: v.rec.w, materials: v.rec.m, stations: v.rec.s ?? [], level: v.rec.l ?? null }
+        ? { yield: v.rec.y, work: v.rec.w, materials: v.rec.m, level: v.rec.l ?? null }
         : null,
     },
   ])
@@ -103,9 +103,7 @@ const syn = (defs: Record<string, { y?: number; m?: Record<string, number> }>): 
         name: code,
         icon: null,
         rarity: 0,
-        recipe: d.m
-          ? { yield: d.y ?? 1, work: 0, materials: d.m, stations: [], level: null }
-          : null,
+        recipe: d.m ? { yield: d.y ?? 1, work: 0, materials: d.m, level: null } : null,
       },
     ])
   ),
@@ -187,6 +185,18 @@ console.log("synthetic exactness ok");
   }
   if (structures.size < 100) fail(`suspiciously few structures: ${structures.size}`);
   if (!structures.has("AncientBlastFurnace")) fail("Ancient Furnace missing");
+
+  // Gunpowder legacy-code merge (data audit 2026-08-04): the recipe rides the
+  // current code the ammo recipes reference; the dead legacy code is gone, and
+  // ammo trees expand through gunpowder down to Charcoal + Sulfur.
+  const gp = items.get("Gunpowder2");
+  if (!gp?.recipe) fail("Gunpowder2 missing or uncraftable");
+  if (gp.recipe.materials.Charcoal !== 2 || gp.recipe.materials.Sulfur !== 1)
+    fail(`Gunpowder2 recipe wrong: ${JSON.stringify(gp.recipe.materials)}`);
+  if (items.has("Gunpowder")) fail("legacy Gunpowder code still shipped");
+  const ammo = plan(catalog, { kind: "item", code: "HandgunBullet", qty: 1 }, new Set());
+  const ammoBase = baseMap(ammo);
+  if (!(ammoBase.Sulfur >= 1)) fail(`ammo tree does not reach Sulfur: ${JSON.stringify(ammoBase)}`);
 }
 console.log("real-data spot checks ok");
 

@@ -287,10 +287,7 @@ function TargetPicker({
         </p>
         <ul>
           {entries.slice(0, CAP).map((e) => {
-            const meta =
-              kind === "structure"
-                ? (e as StructureDef).category
-                : ((e as ItemDef).recipe?.stations[0] ?? "Crafted");
+            const meta = kind === "structure" ? (e as StructureDef).category : "Crafted";
             const level =
               kind === "structure" ? (e as StructureDef).level : (e as ItemDef).recipe?.level;
             return (
@@ -415,9 +412,7 @@ export function ItemsScreen() {
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{def.name}</span>
               <span className="block text-xs text-ink-muted truncate">
-                {target.kind === "structure"
-                  ? (def as StructureDef).category
-                  : ((def as ItemDef).recipe?.stations.join(" · ") || "Crafted")}
+                {target.kind === "structure" ? (def as StructureDef).category : "Crafted"}
               </span>
             </span>
           </>

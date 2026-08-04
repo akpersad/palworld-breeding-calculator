@@ -26,6 +26,31 @@ interface PartnerRow {
 
 export function BreedingDossier({ palIdx, power }: { palIdx: number; power: number }) {
   const pal = PALS[palIdx];
+  if (pal.nobreed) return <NoBreedDossier pal={pal} />;
+  return <BreedingDossierBody palIdx={palIdx} power={power} />;
+}
+
+/** The game bars this pal from breeding (data audit 2026-08-04); rather than
+ * show children the game would never produce, say so plainly. */
+function NoBreedDossier({ pal }: { pal: Pal }) {
+  return (
+    <section className="rise-in-late">
+      <h2 className="px-1 mb-1.5 text-sm font-semibold text-ink-muted">Breeding</h2>
+      <div className="rounded-(--radius-card) bg-surface border border-line p-4">
+        <p className="text-sm text-ink">
+          Breeding is not available for this pal. Game data is disputed, so we exclude it rather
+          than show results that may be wrong.
+        </p>
+        <p className="text-xs text-ink-muted mt-1.5">
+          {pal.name} never appears as a parent or a child in Hatchery&apos;s breeding results.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function BreedingDossierBody({ palIdx, power }: { palIdx: number; power: number }) {
+  const pal = PALS[palIdx];
   const [mode, setMode] = useState<Mode>("parents");
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
@@ -53,7 +78,7 @@ export function BreedingDossier({ palIdx, power }: { palIdx: number; power: numb
   const partners = useMemo(() => {
     const rows: PartnerRow[] = [];
     for (const q of PALS) {
-      if (q.dup) continue;
+      if (q.dup || q.nobreed) continue;
       for (const r of childrenOf(palIdx, q.idx)) {
         rows.push({ partner: q, child: PALS[r.child], requires: r.requires });
       }

@@ -10,10 +10,10 @@ import type { Pal } from "./data";
  *   (legendaries are 20). The name stem comes from the primary element and
  *   ships per pal in pals.json.
  * - Hatch time = the world setting "Time (h) to Incubate Massive Egg"
- *   (default 72, range 0-240) ÷ the size divisor (regular 12, Large 2,
- *   Huge 1) ÷ the comfort bonus. We assume the incubator is kept comfortable
- *   (×2 speed, the community-measured max); an uncomfortable incubator takes
- *   up to twice as long as shown.
+ *   (range 0-240; the 1.0 difficulty presets use 0.5/1/2) ÷ the size divisor
+ *   (regular 12, Large 2, Huge 1) ÷ the comfort bonus. We assume the incubator
+ *   is kept comfortable (×2 speed, the community-measured max); a fully
+ *   uncomfortable incubator runs at a 0.75× rate, roughly 2.7× the shown time.
  * - The breeding farm produces one egg per 5 minutes (base rate, unchanged
  *   in 1.0; passives like Philanthropist can speed it up, not modeled).
  * - A step's wall-clock: eggs hatch while the next one is bred, so the wait

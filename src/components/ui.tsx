@@ -227,7 +227,9 @@ export function PalPicker({
   }, [open]);
 
   const results = useMemo(() => {
-    const pool = hideDuplicates ? PALS.filter((p) => !p.dup) : PALS;
+    // nobreed pals are never valid parents or breeding targets, so they are
+    // excluded from every picker regardless of the duplicates setting
+    const pool = (hideDuplicates ? PALS.filter((p) => !p.dup) : PALS).filter((p) => !p.nobreed);
     const q = query.trim().toLowerCase();
     if (!q) return pool;
     const starts = pool.filter((p) => p.name.toLowerCase().startsWith(q));

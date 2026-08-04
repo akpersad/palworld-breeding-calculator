@@ -104,5 +104,39 @@ check(
   ignis === null || ignis.steps.length > 1
 );
 
+// 9. Panthalus (KingWhale) is fully excluded from breeding (data audit
+// 2026-08-04: the game flags it IgnoreCombi=1; PalCalc's generator ignored
+// that, so the exclusion happens in build-data.mjs). Roster/dex presence must
+// be untouched.
+const panthalus = PALS.find((p) => p.internal === "KingWhale");
+if (!panthalus) throw new Error("Panthalus missing from roster");
+check("Panthalus keeps its dex entry", panthalus.dex === 203 && panthalus.name === "Panthalus");
+check("Panthalus is flagged nobreed", panthalus.nobreed === true);
+check(
+  "Panthalus is never a parent",
+  PALS.every((q) => childrenOf(panthalus.idx, q.idx).length === 0) &&
+    childOf(panthalus.idx, "MALE", idx("Lamball"), "FEMALE") === null &&
+    childOf(panthalus.idx, "MALE", panthalus.idx, "FEMALE") === null
+);
+check("Panthalus has no parent pairs", parentsOf(panthalus.idx).length === 0);
+{
+  let asChild = false;
+  outer: for (let j = 0; j < PALS.length; j++) {
+    for (let i = 0; i <= j; i++) {
+      for (const r of childrenOf(i, j)) {
+        if (r.child === panthalus.idx) {
+          asChild = true;
+          break outer;
+        }
+      }
+    }
+  }
+  check("Panthalus is never a child of any pair", !asChild);
+}
+check(
+  "planner never plans toward Panthalus",
+  planFor(panthalus.idx, new Map<number, GenderMask>([[idx("Lamball"), 3 as GenderMask]])) === null
+);
+
 console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

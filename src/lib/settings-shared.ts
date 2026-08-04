@@ -25,8 +25,14 @@ export const DEFAULT_TABS: readonly TabId[] = [
   "pals",
 ];
 
-/** The in-game world setting "Time (h) to Incubate Massive Egg" (0-240; 0 = instant). */
-export const DEFAULT_EGG_HOURS = 72;
+/**
+ * The in-game world setting "Time (h) to Incubate Massive Egg" (0-240;
+ * 0 = instant). The 1.0 difficulty presets set it to 0.5 (Casual), 1 (Normal),
+ * or 2 (Hard); we default fresh installs to the Normal preset. Users who have
+ * already stored a value keep it (sanitizeSettings only falls back to this
+ * when no finite number is stored).
+ */
+export const DEFAULT_EGG_HOURS = 1;
 const MIN_EGG_HOURS = 0;
 const MAX_EGG_HOURS = 240;
 
